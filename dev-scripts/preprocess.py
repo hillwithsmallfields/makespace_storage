@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+
+"""Preprocess data from CSV files.
+
+ - convert the named location fields to numbers
+
+"""
+
+import argparse
+import csv
+import os
+import re
+
+HEADERS = "Barcode,Name,Description,Location,Type,Class,Manufacturer,Model,Serial number".split(",")
+TEMP_NUMBER_BASE = 420000100000
+
+def get_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--action")
+    parser.add_argument("--output")
+    parser.add_argument("--types")
+    parser.add_argument("filename")
+    return vars(parser.parse_args())
+
+def types_table(filename):
+    with open(filename) as raw_stream:
+        return {row['name']: row
+                for row in csv.DictReader(raw_stream)}
+
+def check_types_hierarchy(filename, output, types):
+    data = types_table(types)
+    for row in data.values():
+        if row['parent'] == "":
+            print("Top-level type:", row['name'])
+        elif row['parent'] not in data:
+            print("Parent", row['parent'], "not defined for type", row['name'])
+
+def check_item_types(filename, output, types):
+    type_data = types_table(types)
+    for item in by_field(filename).values():
+        if item['Type'] not in type_data:
+            print("Missing type", item['Type'], "for item", item['Name'])
+
+def check_locations_defined_before_use(filename, output, types):
+    with open(os.path.expanduser(filename)) as instream:
+        locations = set()
+        for row in csv.DictReader(instream):
+            if row['Location'] not in locations:
+                print(row['Name'], "uses location", row['Location'], "which is not yet defined")
+            locations.add(row['Name'])
+
+def by_field(filename, field='Name'):
+    with open(os.path.expanduser(filename)) as raw_stream:
+        result = {row[field]: row
+                  for row in csv.DictReader(raw_stream)}
+        match field:
+            case 'Name':
+                result[""]={'Barcode': 0}
+            case 'Barcode':
+                result[0] = ""
+        return result
+
+def preprocess_inventory(filename, output, row_function, key_field="Name"):
+    data = by_field(filename, key_field)
+    with open(os.path.expanduser(output), 'w') as outstream:
+        writer = csv.DictWriter(outstream, HEADERS)
+        writer.writeheader()
+        for row in data.values():
+            try:
+                row_function(row, data)
+            except Exception as e:
+                print("Problem", e, "when processing", row)
+            writer.writerow(row)
+
+def location_names_to_numbers(filename, output, types):
+    def location_name_to_number(row, data):
+        row['Location'] = data[row.get('Location', "")]['Barcode']
+    preprocess_inventory(filename, output, location_name_to_number)
+
+def location_numbers_to_names(filename, output, types):
+    def location_number_to_name(row, data):
+        row['Location'] = data[row['Location']]['Name']
+    preprocess_inventory(filename, output, location_number_to_name, "Barcode")
+
+def add_temporary_numbers(filename, output, types):
+    issuer = TEMP_NUMBER_BASE
+    def number_row(row, data):
+        nonlocal issuer
+        if not row['Barcode']:
+            row['Barcode'] = issuer
+            issuer += 1
+    preprocess_inventory(filename, output, number_row)
+
+def remove_temporary_numbers(filename, output, types):
+    def denumber_row(row, data):
+        if row['Barcode'] >= TEMP_NUMBER_BASE:
+           row['Barcode'] = ""
+    preprocess_inventory(filename, output, denumber_row)
+
+def fill_in_numbers(filename, output, types):
+    with open(os.path.expanduser(filename)) as instream, open(os.path.expanduser(output), 'w') as outstream:
+        writer = csv.DictWriter(outstream, HEADERS)
+        shelf_set_count = 0
+        drawer_set_count = 0
+        shelf_count = 1
+        drawer_count = 1
+        shelving_location = ""
+        drawage_location = ""
+        writer.writeheader()
+        for row in csv.DictReader(instream):
+            name = row['Name']
+            match row['Type']:
+                case 'drawers':
+                    drawer_set_count += 1
+                    drawer_count = 1
+                    if not re.match(".+\\([0-9]+\\)$", name):
+                        row['Description'] = name
+                        drawage_location = f"Drawers {drawer_set_count}"
+                        row['Name'] = drawage_location
+                case 'shelves':
+                    shelf_set_count += 1
+                    shelf_count = 1
+                    if not re.match(".+\\([0-9]+\\)$", name):
+                        row['Description'] = name
+                        shelving_location = f"Shelves {shelf_set_count}"
+                        row['Name'] = shelving_location
+                case 'drawer':
+                    if name == "":
+                        row['Name'] = f"Drawer {drawer_set_count}.{drawer_count}"
+                        drawer_count += 1
+                        row['Location'] = drawage_location
+                case 'shelf':
+                    if name == "":
+                        row['Name'] = f"Shelf {shelf_set_count}.{shelf_count}"
+                        shelf_count += 1
+                        row['Location'] = shelving_location
+            writer.writerow(row)
+
+ACTIONS = {
+    "to-names": location_numbers_to_names,
+    "to-numbers": location_names_to_numbers,
+    "add-temps": add_temporary_numbers,
+    "remove-temps": remove_temporary_numbers,
+    "check-types-hierarchy": check_types_hierarchy,
+    "check-types": check_item_types,
+    "check-locations-defined": check_locations_defined_before_use,
+    "fill-in": fill_in_numbers,
+}
+
+def main(filename, output, action, types):
+    ACTIONS[action](filename, output, types)
+
+if __name__ == "__main__":
+    main(**get_args())

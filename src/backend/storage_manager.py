@@ -36,10 +36,20 @@ storage_manager.add_middleware(
     allow_headers=["*"],
 )
 
+# Some suggested field names for inventory items.  Each entry is the
+# name followed by an explanatory text suitable for use as a tooltip.
+# The explanatory text begins with a "*" if the field is meaningful to
+# the storage manager software; fields without this are simply stored
+# by it, along with arbitrary other fields not listed here: these are
+# simply suggestions offered in the editing form.
 INVENTORY_FIELDS = [
-    ["name", "The name of the item"],
-    ["location", "The immediately surrounding location of the item.", 'location'],
-    ["type", "The type of the item", 'type'],
+    ["barcode", "*The barcode of the item."],
+    ["name", "*The name of the item"],
+    ["location", "*The immediately surrounding location of the item.", 'location'],
+    ["type", "*The type of the item", 'type'],
+    ["Supplies", "*Semicolon-separated list of stock type names of supplies.", 'supplies'],
+    ["Picture", "*The URL of an image to display inline."],
+    ["Description", "A short free-text description of the item."],
     ["Manufacturer", "The name of the manufacturer"],
     ["Manufacturer_URL", "This should be the home page of the manufacturer."],
     ["Manufacturer_page", "The title for the manufacturer's page for this equipment"],
@@ -51,12 +61,9 @@ INVENTORY_FIELDS = [
     ["Date_acquired", "The date we acquired this equipment, as an ISOdate."],
     ["Date_disposed", "The date we got rid of this equipment, as an ISOdate.  We may exclude from listing items disposed of in the past."],
     ["PAT_tested", "The date this equipment was last PAT tested."],
-    ["Picture", "The URL of an image to display inline."],
     ["Training_page", "The URL of a page in our training web site."],
     ["Owners_email", "The email of the owners (without 'mailto:')"],
     ["Grid_location", "The metre square coordinates as letters (across) and numbers (away)."],
-    ["Supplies", "Semicolon-separated list of stock type names of supplies.", 'supplies'],
-    ["barcode", "The barcode of the item."],
 ]
 
 STOCK_FIELDS = [
@@ -64,6 +71,7 @@ STOCK_FIELDS = [
     "Supplier", "Supplier_URL",
     "Minimum_stock",
     "Order_size",
+    "Selling_on_price",
 ]
 
 _database_client = None
@@ -151,7 +159,7 @@ def name_to_id(name):
     item = inventory_data().find_one({'name': name})
     if item is None:
         raise HTTPException(status_code=404, detail=f"Item {name} not found")
-    return item['barcode']
+    return int(item['barcode'])
 
 def id_to_name(barcode):
     """Return the name of an item with the given barcode."""
@@ -164,6 +172,8 @@ def name(barcode):
     return ({'barcode': found['barcode'], 'name': found['name']}
             if found
             else {'name': barcode, 'barcode': barcode})
+
+VIRTUAL_BARCODE_ISSUE_BASE = 1000000 # TODO: start using this
 
 def next_dummy_barcode():
     """Return the next dummy barcode."""
@@ -203,13 +213,12 @@ def lookup(name_or_barcode):
     """
 
     def mark_kind(item, kind):
-        item['kind'] = kind
+        if 'kind' not in item:
+            item['kind'] = kind
         return item
 
     if isinstance(name_or_barcode, dict):
-        if 'kind' not in name_or_barcode:
-            name_or_barcode['kind'] = 'unknown'
-        return name_or_barcode
+        return mark_kind(name_or_barcode, 'unknown')
     if is_barcode(name_or_barcode):
         barcode = normalise_barcode(name_or_barcode)
         is_inv = is_inventory(barcode)
@@ -276,7 +285,7 @@ def by_name(collection):
 
 def tidy_dictionary(dictionary):
     """Return a copy of a dictionary with empty strings removed.
-    ObjectIds are also removed."""
+    MongoDB ObjectIds are also removed."""
     return {k: v for k, v in dictionary.items()
             if v != "" and not isinstance(v, ObjectId)}
 
@@ -289,8 +298,8 @@ def fill_out_location(location_name):
     countdown = 8               # in case of looping types
     while (item := lookup(location_name)):
         if item['kind'] != 'inventory':
-            # we have hit an unknown location (0) with kind ==
-            # 'new_inventory', so that's the end of the hierarchy
+            # we have hit an unknown location (0) (should be with kind
+            # == 'new_inventory'), so that's the end of the hierarchy
             break
         item['preposition'] = typedefs[item['type']]['preposition']
         location_name = item['location']
@@ -302,7 +311,7 @@ def fill_out_location(location_name):
 
 def full_location(item):
     """Return the full hierarchical location data for an item.
-    The item may be given as a barcode or a dictionary."""
+    The item may be given as a barcode, name, or dictionary."""
     item = lookup(item)
     match item['kind']:
         case 'inventory':
@@ -324,7 +333,9 @@ def location_string(full_loc, sep=", "):
 
 def convert_string(raw):
     """Convert a string to int or float if possible;
-    or JSON if it looks likely."""
+    or a data structure from JSON if it looks likely.
+
+    Intended for loading data from a CSV file."""
     if isinstance(raw, str) and raw.startswith('{') and raw.endswith('}'):
         try:
             jtext = raw.replace("'", '"')
@@ -358,15 +369,18 @@ def load_table(collection, text, key='name'):
     return {"result": f"inserted or updated {count} entries"}
 
 def bring_to_front(left_keys, all_keys):
-    """Return a list of keys with specific ones brought to the front."""
+    """Return a list of keys with specific ones brought to the front.
+
+    Intended for making the column names list for writing a CSV file."""
     return (left_keys + [key
                          for key in all_keys
                          if key not in left_keys and key != '_id'])
 
 def all_keys_of_all_documents(data):
-    """Return all the keys of all the documents."""
-    return set().union(*[frozenset(doc.keys())
-                         for doc in data])
+    """Return all the keys of all the documents.
+
+    Intended for making the column names list for writing a CSV file."""
+    return set().union(*[frozenset(doc.keys()) for doc in data])
 
 def dump_table(collection, left_keys):
     """Dump data from a table into CSV form."""
@@ -476,8 +490,6 @@ def suggested_fields():
     return {'inventory': INVENTORY_FIELDS,
             'stock': STOCK_FIELDS}
 
-VIRTUAL_BARCODE_ISSUE_BASE = 1000000
-
 @storage_manager.post("/new_inventory")
 def new_inventory(request: Request):
     item_name = request.query_params['item_name']
@@ -505,6 +517,7 @@ def new_stock(request: Request):
 
 @storage_manager.post("/new_type")
 def new_type(request: Request):
+    # TODO: complete this
     for k, v in request.query_params.items():
         print("  got param", k, v)
     type_name = request.query_params['type_name']
@@ -514,6 +527,7 @@ def new_type(request: Request):
 
 @storage_manager.post("/link_stock_type")
 def link_stock_type(request: Request):
+    """Link a shop barcode to a stock type."""
     type_name = request.query_params['type_name']
     if type_name == "New stock type":
         type_name = request.query_params['new_stock_type']
@@ -574,7 +588,9 @@ def supplies(item):
 @storage_manager.get("/where/{item}")
 async def where(item, full=False):
     """Return where an item is located.
-    The item may be specified by name or by id (barcode)."""
+
+    The item may be specified by name or by id (barcode), or may be an
+    item dictionary."""
     item = lookup(item)
     match item['kind']:
         case 'inventory':
@@ -608,6 +624,7 @@ async def stock_locations(stocktype):
 @storage_manager.get("/levels/{item}")
 def stock_levels(item):
     """Return the stock levels of an item."""
+    # TODO: check this
     print("getting stock levels of", item)
     for s in stock_data().find({'name': item}):
         print(s)
@@ -626,6 +643,7 @@ def update_stock(action: Annotated[str, Form()],
                  existing: Annotated[int, Form()],
                  referring_page: Annotated[str, Form()],
                  ):
+    """Update the records of a stock type stored in a location."""
     delta = delta * (-1 if action[0] == '-' else 1)
     location = lookup(location)['barcode']
     data = stock_data()
@@ -676,11 +694,11 @@ def add_types(item):
 
 def subtypes_set(top):
     """Return the set of all the subtypes of a top type, hierarchically."""
-    typedefs = by_name(types_data())
+    all_types = by_name(types_data())
     result = set([top])
     while True:
         how_many = len(result)
-        for name, type_details in typedefs.items():
+        for name, type_details in all_types.items():
             if type_details['parent'] in result:
                 result.add(type_details['name'])
         if len(result) == how_many:
@@ -712,16 +730,16 @@ def details(item):
             'location': location_string(loc),
             'details': tidy_dictionary(lookup(item))}
 
-def type_attribute(typename, attr, typedefs=None, default=None):
+def type_attribute(typename, attr, all_types=None, default=None):
     """Return an attribute of a type."""
-    if typedefs is None:
-        typedefs = by_name(types_data())
+    if all_types is None:
+        all_types = by_name(types_data())
     while True:
-        if typename not in typedefs:
+        if typename not in all_types:
             return default
-        if (value := typedefs[typename].get(attr)):
+        if (value := all_types[typename].get(attr)):
             return value
-        if not (typename := typedefs[typename]['parent']):
+        if not (typename := all_types[typename]['parent']):
             return default
 
 def item_attribute(item, attr, local_only=None):
@@ -733,10 +751,10 @@ def item_attribute(item, attr, local_only=None):
         return item_dict[attr]
     if local_only:
         return None
-    typedefs = by_name(types_data())
+    all_types = by_name(types_data())
     key = 'name' if item_dict['kind'] == 'type' else 'type'
-    if item_dict[key] in typedefs:
-        return type_attribute(item_dict[key], attr, typedefs=typedefs)
+    if item_dict[key] in all_types:
+        return type_attribute(item_dict[key], attr, all_types=all_types)
     return None
 
 @storage_manager.get("/attribute/{item}/{attr}")
@@ -814,6 +832,7 @@ async def move(item: Annotated[str, Form()],
                             detail=f"Location {location} not found when storing an item")
     else:
         pass                    # TODO store stock separately, using quantity
+                                # TODO call update_stock for this, or inline it here
 
 @storage_manager.post("/delete/{item}")
 async def delete_item(item: str, user: auth.AdminUser):

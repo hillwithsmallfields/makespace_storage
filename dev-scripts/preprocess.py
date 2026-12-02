@@ -15,6 +15,7 @@ HEADERS = "Barcode,Name,Description,Location,Type,Class,Manufacturer,Model,Seria
 TEMP_NUMBER_BASE = 420000100000
 
 def get_args():
+    """Parse the command-line args."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--action")
     parser.add_argument("--output")
@@ -23,11 +24,14 @@ def get_args():
     return vars(parser.parse_args())
 
 def types_table(filename):
+    """Read a types table into a dictionary, keyed by name."""
     with open(filename) as raw_stream:
         return {row['name']: row
                 for row in csv.DictReader(raw_stream)}
 
-def check_types_hierarchy(filename, output, types):
+def check_types_hierarchy(_filename, _output, types):
+    """Check that all types have parent types.
+    There will be just a few exceptions."""
     data = types_table(types)
     for row in data.values():
         if row['parent'] == "":
@@ -35,13 +39,15 @@ def check_types_hierarchy(filename, output, types):
         elif row['parent'] not in data:
             print("Parent", row['parent'], "not defined for type", row['name'])
 
-def check_item_types(filename, output, types):
+def check_item_types(filename, _output, types):
+    """Check that all items have types, and that those types are defined."""
     type_data = types_table(types)
     for item in by_field(filename).values():
         if item['Type'] not in type_data:
             print("Missing type", item['Type'], "for item", item['Name'])
 
-def check_locations_defined_before_use(filename, output, types):
+def check_locations_defined_before_use(filename, _output, _types):
+    """Check that each location is defined before it is used."""
     with open(os.path.expanduser(filename)) as instream:
         locations = set()
         for row in csv.DictReader(instream):
@@ -50,6 +56,7 @@ def check_locations_defined_before_use(filename, output, types):
             locations.add(row['Name'])
 
 def by_field(filename, field='Name'):
+    """Read a table file into a dictionary, keying it by a given field."""
     with open(os.path.expanduser(filename)) as raw_stream:
         result = {row[field]: row
                   for row in csv.DictReader(raw_stream)}
@@ -61,6 +68,7 @@ def by_field(filename, field='Name'):
         return result
 
 def preprocess_inventory(filename, output, row_function, key_field="Name"):
+    """Run a row-checking function against all entries in a table."""
     data = by_field(filename, key_field)
     with open(os.path.expanduser(output), 'w') as outstream:
         writer = csv.DictWriter(outstream, HEADERS)
@@ -72,33 +80,41 @@ def preprocess_inventory(filename, output, row_function, key_field="Name"):
                 print("Problem", e, "when processing", row)
             writer.writerow(row)
 
-def location_names_to_numbers(filename, output, types):
+def location_names_to_numbers(filename, output, _types):
+    """Convert location names to numbers, for import into the database."""
     def location_name_to_number(row, data):
         row['Location'] = data[row.get('Location', "")]['Barcode']
     preprocess_inventory(filename, output, location_name_to_number)
 
-def location_numbers_to_names(filename, output, types):
+def location_numbers_to_names(filename, output, _types):
+    """Convert location numbers to names, for showing to humans."""
     def location_number_to_name(row, data):
         row['Location'] = data[row['Location']]['Name']
     preprocess_inventory(filename, output, location_number_to_name, "Barcode")
 
-def add_temporary_numbers(filename, output, types):
+def add_temporary_numbers(filename, output, _types):
+    """Add dummy barcode numbers to entries that don't have a barcode number."""
     issuer = TEMP_NUMBER_BASE
-    def number_row(row, data):
+    def number_row(row, _data):
         nonlocal issuer
         if not row['Barcode']:
             row['Barcode'] = issuer
             issuer += 1
     preprocess_inventory(filename, output, number_row)
 
-def remove_temporary_numbers(filename, output, types):
-    def denumber_row(row, data):
+def remove_temporary_numbers(filename, output, _types):
+    """Strip out any temporary barcode numbers."""
+    def denumber_row(row, _data):
         if row['Barcode'] >= TEMP_NUMBER_BASE:
-           row['Barcode'] = ""
+            row['Barcode'] = ""
     preprocess_inventory(filename, output, denumber_row)
 
-def fill_in_numbers(filename, output, types):
-    with open(os.path.expanduser(filename)) as instream, open(os.path.expanduser(output), 'w') as outstream:
+def fill_in_numbers(filename, output, _types):
+    """Number drawers and shelves systematically in their names.
+    Old names are transferred to the description field."""
+    with open(
+            os.path.expanduser(filename)) as instream, open(
+                os.path.expanduser(output), 'w') as outstream:
         writer = csv.DictWriter(outstream, HEADERS)
         shelf_set_count = 0
         drawer_set_count = 0
@@ -114,14 +130,16 @@ def fill_in_numbers(filename, output, types):
                     drawer_set_count += 1
                     drawer_count = 1
                     if not re.match(".+\\([0-9]+\\)$", name):
-                        row['Description'] = name
+                        if not row.get('Description'):
+                            row['Description'] = name
                         drawage_location = f"Drawers {drawer_set_count}"
                         row['Name'] = drawage_location
                 case 'shelves':
                     shelf_set_count += 1
                     shelf_count = 1
                     if not re.match(".+\\([0-9]+\\)$", name):
-                        row['Description'] = name
+                        if not row.get('Description'):
+                            row['Description'] = name
                         shelving_location = f"Shelves {shelf_set_count}"
                         row['Name'] = shelving_location
                 case 'drawer':
@@ -148,6 +166,8 @@ ACTIONS = {
 }
 
 def main(filename, output, action, types):
+    """The top-level function to call the others.
+    Looks up the action in a table of functions to call, and calls the result."""
     ACTIONS[action](filename, output, types)
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@
 import csv
 import io
 import json
+import logging
 import re
 import urllib
 
@@ -35,6 +36,9 @@ storage_manager.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+log = logging.getLogger(__name__)
+log.setLevel(logging.DEBUG)
 
 # Some suggested field names for inventory items.  Each entry is the
 # name followed by an explanatory text suitable for use as a tooltip.
@@ -217,15 +221,20 @@ def lookup(name_or_barcode):
             item['kind'] = kind
         return item
 
+    print("lookup of", name_or_barcode, "of type", type(name_or_barcode))
+
     if isinstance(name_or_barcode, dict):
         return mark_kind(name_or_barcode, 'unknown')
     if is_barcode(name_or_barcode):
         barcode = normalise_barcode(name_or_barcode)
         is_inv = is_inventory(barcode)
+        print("looking up barcode", barcode)
         found = ((inventory_data if is_inv else stock_data)()
                  .find_one({'barcode': int(barcode)}))
         if found:
+            print("found", "inventory" if is_inv else "stock", "barcode", barcode, "pointing to", found)
             return mark_kind(found, 'inventory' if is_inv else 'stock')
+        print("did not find barcode", barcode)
         return {'kind': 'new_inventory' if is_inv else 'new_stock',
                 'barcode': int(barcode)}
     if (item := inventory_data().find_one({'name': name_or_barcode})):
@@ -297,9 +306,11 @@ def fill_out_location(location_name):
     result = []
     countdown = 8               # in case of looping types
     while (item := lookup(location_name)):
+        print("filling out location:", location_name, "with item", item, "of kind", item['kind'])
         if item['kind'] != 'inventory':
             # we have hit an unknown location (0) (should be with kind
             # == 'new_inventory'), so that's the end of the hierarchy
+            print("end of location hierarchy")
             break
         item['preposition'] = typedefs[item['type']]['preposition']
         location_name = item['location']
@@ -313,6 +324,7 @@ def full_location(item):
     """Return the full hierarchical location data for an item.
     The item may be given as a barcode, name, or dictionary."""
     item = lookup(item)
+    print("making full location for item", item, "of kind", item['kind'])
     match item['kind']:
         case 'inventory':
             return fill_out_location(item['location'])
@@ -350,23 +362,41 @@ def convert_string(raw):
         except ValueError:
             return raw
 
+BARCODE_FIELDS = set([
+    'barcode', 'location'
+    ])
+
+def normalise_field(key, value):
+    """If a field is expected to be a barcode, pad it out appropriately.
+    Otherwise, convert it to an integer if possible."""
+    return (int(normalise_barcode(value))
+            if key in BARCODE_FIELDS
+            else convert_string(value))
+
 def convert_dict_entries(row):
     """Convert strings in the data to int or float if possible;
-    or JSON if it looks likely."""
-    return {k: convert_string(v) for k, v in row.items()}
+    or JSON if it looks likely.
+    Pad barcode numbers where detected."""
+    return {k: normalise_field(k, v) for k, v in row.items()}
 
 def load_table(collection, text, key='name'):
     """Load data into a database collection from a CSV POST body."""
     count = 0
-    try:
-        for row in csv.DictReader(io.StringIO(text)):
-            print("inserting", row, convert_dict_entries(row))
-            res = collection.insert_one(convert_dict_entries(row))
+    failed = 0
+    for row in csv.DictReader(io.StringIO(text)):
+        try:
+            converted = convert_dict_entries(row)
+            print("inserting", row, converted)
+            res = collection.insert_one(converted)
             count += 1
-    except Exception as e:
-        print("problem while uploading a data table:", e)
-        raise HTTPException(status_code=500, detail=f'Something went wrong: {e}')
-    return {"result": f"inserted or updated {count} entries"}
+        except Exception as e:
+            print("problem while uploading a data table:", e)
+            print("failed to load row", row)
+            failed += 1
+            # raise HTTPException(status_code=500, detail=f'Something went wrong: {e}')
+    return {"result": f"inserted or updated {count} entries and failed to load {failed} entries",
+            "loaded": count,
+            "failed": failed}
 
 def bring_to_front(left_keys, all_keys):
     """Return a list of keys with specific ones brought to the front.
@@ -400,6 +430,11 @@ def dump_table(collection, left_keys):
                                  # headers={"Content-Disposition": 'attachment; filename="export.csv"'},
                                  media_type="text/csv")
 
+def empty_table(collection):
+    """Empty out a collection, in preparation for re-loading it from CSV."""
+    collection.delete_many({})
+    return {'deleted': True}
+
 # All the paths which begin with commands must come before the path "/":
 
 @storage_manager.post("/load-types")
@@ -413,6 +448,11 @@ async def dump_types_data():
     """Return the database types as CSV text."""
     return dump_table(types_data(), left_keys=['name', 'parent'])
 
+@storage_manager.post("/empty-types")
+async def empty_types():
+    """Remove all types data, ready for re-loading from CSV."""
+    empty_table(types_data())
+
 @storage_manager.post("/load-stock-types")
 async def load_stock_types(request: Request, user: auth.AdminUser):
     """Load data into the stock database types from a CSV POST body."""
@@ -424,6 +464,11 @@ async def dump_stock_types_data():
     """Return the stock database types as CSV text."""
     return dump_table(stock_types_data(), left_keys=['barcode', 'name'])
 
+@storage_manager.post("/empty-stock-types")
+async def empty_stock_types():
+    """Remove all stock types data, ready for re-loading from CSV."""
+    empty_table(stock_types_data())
+
 @storage_manager.post("/load-inventory")
 async def load_inventory(request: Request, user: auth.AdminUser):
     """Load data into the database inventory from a CSV POST body."""
@@ -434,6 +479,11 @@ async def dump_inventory():
     """Return the database inventory as CSV text."""
     return dump_table(inventory_data(), left_keys=['barcode', 'name', 'type', 'location', 'square'])
 
+@storage_manager.post("/empty-inventory")
+async def empty_inventory():
+    """Remove all inventory data, ready for re-loading from CSV."""
+    empty_table(inventory_data())
+
 @storage_manager.post("/load-stock")
 async def load_stock(request: Request, user: auth.AdminUser):
     """Load data into the database stock from a CSV POST body."""
@@ -443,6 +493,11 @@ async def load_stock(request: Request, user: auth.AdminUser):
 async def dump_stock():
     """Return the database stock as CSV text."""
     return dump_table(stock_data(), left_keys=['name', 'location', 'quantity'])
+
+@storage_manager.post("/empty-stock")
+async def empty_stock():
+    """Remove all stock data, ready for re-loading from CSV."""
+    empty_table(stock_data())
 
 @storage_manager.get("/search")
 def search(pattern):
@@ -725,6 +780,8 @@ async def by_type(type_name):
 def details(item):
     """Return the details of an item."""
     loc = full_location(item)
+    print("made full location", loc, "for", item)
+    log.info("made full location %s for %s", loc, item)
     return {'types': hierarchical_type(item),
             'nest': loc,
             'location': location_string(loc),
@@ -753,8 +810,11 @@ def item_attribute(item, attr, local_only=None):
         return None
     all_types = by_name(types_data())
     key = 'name' if item_dict['kind'] == 'type' else 'type'
-    if item_dict[key] in all_types:
-        return type_attribute(item_dict[key], attr, all_types=all_types)
+    try:
+        if item_dict[key] in all_types:
+            return type_attribute(item_dict[key], attr, all_types=all_types)
+    except KeyError:
+        log.debug("Key %s not present in %s", key, item_dict)
     return None
 
 @storage_manager.get("/attribute/{item}/{attr}")

@@ -1,5 +1,6 @@
 uv
 fastapi[standard]
+logging
 pymongo
 pyjwt[crypto]
 python-decouple

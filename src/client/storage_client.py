@@ -59,7 +59,6 @@ DEFAULT_TIMEOUT = 30
 # Get a new access token when the current one has less than this long left.
 EXPIRY_MARGIN_SECONDS = 30
 
-
 class StorageAPIError(Exception):
     """The API server refused a request or failed."""
 
@@ -69,10 +68,8 @@ class StorageAPIError(Exception):
         self.detail = detail
         self.response = response
 
-
 class AuthenticationError(Exception):
     """Could not get a token from Keycloak."""
-
 
 # ---------------------------------------------------------------------------
 # Authentication
@@ -148,7 +145,6 @@ class KeycloakAuth(requests.auth.AuthBase):
         request.headers["Authorization"] = f"Bearer {self.access_token()}"
         return request
 
-
 class ClientCredentials(KeycloakAuth):
     """Authenticate as a service, with a confidential Keycloak client
     that has "Service accounts roles" enabled.  The level of access is
@@ -171,7 +167,6 @@ class ClientCredentials(KeycloakAuth):
             raise AuthenticationError(f"Keycloak refused client {self.client_id}: "
                                       f"{response.status_code} {response.text}")
         return response.json()
-
 
 class DeviceLogin(KeycloakAuth):
     """Authenticate as a person, by logging in through a web browser
@@ -240,7 +235,6 @@ class DeviceLogin(KeycloakAuth):
                 raise AuthenticationError(f"Login failed: {response.text}")
         raise AuthenticationError("Timed out waiting for login")
 
-
 class StaticToken(requests.auth.AuthBase):
     """Use an access token that you got some other way."""
 
@@ -257,7 +251,6 @@ class StaticToken(requests.auth.AuthBase):
         request.headers["Authorization"] = f"Bearer {self.token}"
         return request
 
-
 # ---------------------------------------------------------------------------
 # The API
 # ---------------------------------------------------------------------------
@@ -265,7 +258,6 @@ class StaticToken(requests.auth.AuthBase):
 def _q(name: Any) -> str:
     """Quote an item name for use as a path segment."""
     return quote(str(name), safe="")
-
 
 class StorageClient:
     """Wrapper for the storage API.  Methods return the decoded JSON
@@ -397,6 +389,10 @@ class StorageClient:
         """Delete an inventory item (admin only)."""
         return self.request("POST", f"/delete/{_q(item)}").json()
 
+    def empty(self, kind: str) -> dict:
+        """Delete all the contents of a collection (admin only).
+        kind is one of 'types', 'stock-types', 'inventory', 'stock'."""
+        return self.request("POST", f"/empty-{kind}").json()
 
 # ---------------------------------------------------------------------------
 # Command line
@@ -416,6 +412,8 @@ def main() -> int:
     load.add_argument("file")
     dump = sub.add_parser("dump", help="print a collection as CSV")
     dump.add_argument("kind", choices=["types", "stock-types", "inventory", "stock"])
+    empty = sub.add_parser("empty", help="empty a collection")
+    empty.add_argument("kind", choices=["types", "stock-types", "inventory", "stock"])
     args = parser.parse_args()
 
     client = StorageClient.from_environment(interactive=args.login)
@@ -436,11 +434,12 @@ def main() -> int:
                     print(json.dumps(client.load(args.kind, instream.read())))
             case "dump":
                 sys.stdout.write(client.dump(args.kind))
+            case "empty":
+                print(json.dumps(client.empty(args.kind)))
     except (StorageAPIError, AuthenticationError) as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -11,7 +11,7 @@ import csv
 import os
 import re
 
-HEADERS = "Barcode,Name,Description,Location,Type,Class,Manufacturer,Model,Serial number".split(",")
+HEADERS = "barcode,name,description,location,type,class,Manufacturer,Model,Serial number,power,PAT class,PAT date,PAT status,PAT due".split(",")
 TEMP_NUMBER_BASE = 420000100000
 
 def get_args():
@@ -43,53 +43,79 @@ def check_item_types(filename, _output, types):
     """Check that all items have types, and that those types are defined."""
     type_data = types_table(types)
     for item in by_field(filename).values():
-        if item['Type'] not in type_data:
-            print("Missing type", item['Type'], "for item", item['Name'])
+        if (typename := item.get('Type', "<unspecified>")) not in type_data:
+            print("Missing type", typename, "for item", item.get('name', "anonymous"), "in row", item)
+
+def check_names(filename, _output, _types):
+    """Check that all names are present and unique."""
+    with open(os.path.expandvars(filename)) as instream:
+        by_name = {}
+        for row in csv.DictReader(instream):
+            name = row['name']
 
 def check_locations_defined_before_use(filename, _output, _types):
     """Check that each location is defined before it is used."""
-    with open(os.path.expanduser(filename)) as instream:
+    with open(os.path.expandvars(filename)) as instream:
         locations = set()
         for row in csv.DictReader(instream):
-            if row['Location'] not in locations:
-                print(row['Name'], "uses location", row['Location'], "which is not yet defined")
-            locations.add(row['Name'])
+            if row['location'] not in locations:
+                print(row['name'], "uses location", row['location'], "which is not yet defined")
+            locations.add(row['name'])
 
-def by_field(filename, field='Name'):
+def by_field(filename, field='name'):
     """Read a table file into a dictionary, keying it by a given field."""
-    with open(os.path.expanduser(filename)) as raw_stream:
+    with open(os.path.expandvars(filename)) as raw_stream:
         result = {row[field]: row
                   for row in csv.DictReader(raw_stream)}
         match field:
-            case 'Name':
+            case 'name':
                 result[""]={'Barcode': 0}
             case 'Barcode':
                 result[0] = ""
         return result
 
-def preprocess_inventory(filename, output, row_function, key_field="Name"):
+def preprocess_inventory(filename, output, row_function, key_field="name"):
     """Run a row-checking function against all entries in a table."""
     data = by_field(filename, key_field)
-    with open(os.path.expanduser(output), 'w') as outstream:
+    with open(os.path.expandvars(output), 'w') as outstream:
         writer = csv.DictWriter(outstream, HEADERS)
         writer.writeheader()
         for row in data.values():
+            if row.get('barcode'): # skip unbarcoded items
+                try:
+                    row_function(row, data)
+                except Exception as e:
+                    print("Problem", e, "when processing", row)
+                writer.writerow(row)
+
+def check_duplicates(filename, _output, _types):
+    """Check for duplicate names or barcodes."""
+    by_name = {}
+    by_barcode = {}
+    with open(os.path.expandvars(filename)) as instream:
+        for row in csv.DictReader(instream):
             try:
-                row_function(row, data)
+                name = row['name']
+                if name in by_name:
+                    print("Duplicate by name:", name, "while reading", row, "but already got", by_name[name])
+                by_name[name] = row
+                barcode = row['barcode']
+                if barcode in by_barcode:
+                    print("Duplicate by barcode:", barcode, "while reading", row, "but already got", by_barcode[barcode])
+                by_barcode[barcode] = row
             except Exception as e:
-                print("Problem", e, "when processing", row)
-            writer.writerow(row)
+                print("Problem", e, "in checking row", row)
 
 def location_names_to_numbers(filename, output, _types):
     """Convert location names to numbers, for import into the database."""
     def location_name_to_number(row, data):
-        row['Location'] = data[row.get('Location', "")]['Barcode']
+        row['location'] = data[row.get('location', "")]['barcode']
     preprocess_inventory(filename, output, location_name_to_number)
 
 def location_numbers_to_names(filename, output, _types):
     """Convert location numbers to names, for showing to humans."""
     def location_number_to_name(row, data):
-        row['Location'] = data[row['Location']]['Name']
+        row['location'] = data[row['location']]['name']
     preprocess_inventory(filename, output, location_number_to_name, "Barcode")
 
 def add_temporary_numbers(filename, output, _types):
@@ -113,8 +139,8 @@ def fill_in_numbers(filename, output, _types):
     """Number drawers and shelves systematically in their names.
     Old names are transferred to the description field."""
     with open(
-            os.path.expanduser(filename)) as instream, open(
-                os.path.expanduser(output), 'w') as outstream:
+            os.path.expandvars(filename)) as instream, open(
+                os.path.expandvars(output), 'w') as outstream:
         writer = csv.DictWriter(outstream, HEADERS)
         shelf_set_count = 0
         drawer_set_count = 0
@@ -124,7 +150,7 @@ def fill_in_numbers(filename, output, _types):
         drawage_location = ""
         writer.writeheader()
         for row in csv.DictReader(instream):
-            name = row['Name']
+            name = row['name']
             match row['Type']:
                 case 'drawers':
                     drawer_set_count += 1
@@ -133,7 +159,7 @@ def fill_in_numbers(filename, output, _types):
                         if not row.get('Description'):
                             row['Description'] = name
                         drawage_location = f"Drawers {drawer_set_count}"
-                        row['Name'] = drawage_location
+                        row['name'] = drawage_location
                 case 'shelves':
                     shelf_set_count += 1
                     shelf_count = 1
@@ -141,17 +167,17 @@ def fill_in_numbers(filename, output, _types):
                         if not row.get('Description'):
                             row['Description'] = name
                         shelving_location = f"Shelves {shelf_set_count}"
-                        row['Name'] = shelving_location
+                        row['name'] = shelving_location
                 case 'drawer':
                     if name == "":
-                        row['Name'] = f"Drawer {drawer_set_count}.{drawer_count}"
+                        row['name'] = f"Drawer {drawer_set_count}.{drawer_count}"
                         drawer_count += 1
-                        row['Location'] = drawage_location
+                        row['location'] = drawage_location
                 case 'shelf':
                     if name == "":
-                        row['Name'] = f"Shelf {shelf_set_count}.{shelf_count}"
+                        row['name'] = f"Shelf {shelf_set_count}.{shelf_count}"
                         shelf_count += 1
-                        row['Location'] = shelving_location
+                        row['location'] = shelving_location
             writer.writerow(row)
 
 ACTIONS = {
@@ -162,6 +188,7 @@ ACTIONS = {
     "check-types-hierarchy": check_types_hierarchy,
     "check-types": check_item_types,
     "check-locations-defined": check_locations_defined_before_use,
+    "check-duplicates": check_duplicates,
     "fill-in": fill_in_numbers,
 }
 

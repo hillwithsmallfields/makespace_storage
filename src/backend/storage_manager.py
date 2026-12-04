@@ -197,7 +197,7 @@ def normalise_barcode(barcode):
     barcode_string = str(dict['barcode']
                          if isinstance(barcode, dict)
                          else barcode)
-    return (INVENTORY_BARCODE_BASE[:13-len(barcode_string)] + barcode_string
+    return (INVENTORY_BARCODE_BASE[:13-len(barcode_string)] + (barcode_string or "0")
             if len(barcode_string) < 12 # allow for UPC-12, but our own are EAN-13
             else barcode_string)
 
@@ -220,8 +220,6 @@ def lookup(name_or_barcode):
         if 'kind' not in item:
             item['kind'] = kind
         return item
-
-    print("lookup of", name_or_barcode, "of type", type(name_or_barcode))
 
     if isinstance(name_or_barcode, dict):
         return mark_kind(name_or_barcode, 'unknown')
@@ -521,7 +519,7 @@ def whoami(user: auth.CurrentUser):
 @storage_manager.get("/sites")
 async def sites():
     """Return a list of top-level site names."""
-    return {'sites': [site['name'] for site in inventory_data().find({'location': 0})]}
+    return {'sites': [site['name'] for site in inventory_data().find({'location': int(normalise_barcode(0))})]}
 
 @storage_manager.get("/inventory-types")
 def inventory_types():

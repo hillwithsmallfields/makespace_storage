@@ -32,7 +32,7 @@ app = Flask("storage")
 # Login via Keycloak; anonymous visitors can look but not change anything.
 web_auth.init_app(app, WEB)
 
-FIELDS_REFERENCE = "https://github.com/hillwithsmallfields/makespace_storage/blob/trunk/doc/reference/fields.md"
+FIELDS_REFERENCE = "https://github.com/hillwithsmallfields/makespace_storage/blob/trunk/doc/fields.md"
 
 # CORS(app, origins=[WEB+"/*", API+"/*"])
 
@@ -168,7 +168,7 @@ def move():
 @app.route("/barcode/<number>")
 def barcode(number):
     image = BytesIO()
-    EAN13("100000902922", writer=SVGWriter()).write(image)
+    EAN13(str(number), writer=SVGWriter()).write(image)
     return Response(image.getvalue(), mimetype='image/svg+xml')
 
 @app.route("/item/<item>")
@@ -210,6 +210,11 @@ def name_text(name, reference=None):
     If a reference page is given, make a link to an anchor for the
     name in that page."""
 
+    def explain_specials(text):
+        return ((text.removeprefix('*') + "  This field is used by the system.")
+                if isinstance(text, str) and text.startswith('*')
+                else text)
+
     def polite_form(name, reference=None):
         text = name.replace('_', ' ')
         return T.a(href=f"{reference}#{name.lower()}", target='_blank')[text] if reference else text
@@ -217,7 +222,7 @@ def name_text(name, reference=None):
     return (polite_form(name, reference)
             if isinstance(name, str)
             else T.span(class_='name')[polite_form(name[0], reference),
-                                       T.span(class_='explanation')[name[1]]])
+                                       T.span(class_='explanation')[explain_specials(name[1])]])
 
 def just_names(names):
     """Like `just_name` but for a list of names."""
@@ -258,13 +263,15 @@ def edit_location(descr, value, item_dict):
     """Make an edit form part for the location of an item.
     Only the locations in which that type of item can be stored are presented."""
     field_name = just_name(descr) # for example, "location"
-    name = item_dict['name'] # just_name(descr)
+    name = item_dict.get('name', "") # just_name(descr)
     value = item_dict.get(just_name(descr), "")
-    item_type = item_dict.get('type')
+    # the types_data() collection should define that items of type 'any' can go in locations of type 'location':
+    item_type = item_dict.get('type', 'any')
     old_location_name = item_name(value)
-    # old_location_name = value
     return (T.a(href=f"{FIELDS_REFERENCE}#fixed", target='_blank')["This item is not movable"]
-            if get_json(f"/attribute/{name}/fixed")['fixed']
+            if (name
+                and get_json(f"/attribute/{name}/fixed")['fixed']
+                and web_auth.current_user()['level'] != 'admin')
             else (T.select(name=field_name, id=field_name)[
                     [T.option(value=opt,
                               # I have to not supply 'selected' at all, as selected=False doesn't work
@@ -627,7 +634,7 @@ def item_home(item=None):
         summary.append([" and is ",
                         T.span(class_=equipment_class)[get_attribute(item, 'equipment phrase', default='of unknown type')]])
     summary.append(".")
-    page = [T.div[T.h1(class_=f"{equipment_class}_equipment" or "other")[title],
+    page = [T.div[T.h1(class_=f"{equipment_class}_equipment" or "other")["Inventory item: " + title],
                   T.p[summary]]]
     panels = []
     if inventory:

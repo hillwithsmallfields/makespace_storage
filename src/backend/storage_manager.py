@@ -278,7 +278,7 @@ def set_location(location_id, barcode):
 @storage_manager.get("/locations_for/{typename}")
 def locations_for(typename):
     """Return the names of locations that a given type of item may be stored in.
-    Uses the 'fits' column of the database, which is a semicolon-separated list of location types."""
+    Uses the 'fits' column of the types database, which is a semicolon-separated list of location types."""
     fitting_location_types = [loctype.strip()
                               for loctype in (type_attribute(typename, 'fits', default="").split(';')) or []]
     return {'location_types': fitting_location_types,

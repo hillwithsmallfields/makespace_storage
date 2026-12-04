@@ -9,9 +9,11 @@
 .red_equipment{
     color: red;
 }
+
 .amber_equipment{
-    color: orange;
+    color: #ff8c00;
 }
+
 .green_equipment{
     color: green;
 }
@@ -21,6 +23,7 @@ div.types {
     border-width: 1;
     border-style: solid;
     border-color: green;
+    border-radius: 1em;
 }
 
 div.details {
@@ -28,18 +31,69 @@ div.details {
     border-width: 1;
     border-style: solid;
     border-color: green;
+    border-radius: 1em;
 }
 
 div.contents {
     border-width: 1;
     border-style: solid;
-    border-color: orange;
+    border-color: #ff8c00;
+    border-radius: 1em;
 }
 
 div.supplies {
     border-width: 1;
     border-style: dotted;
-    border-color: orange;
+    border-color: #ff8c00;
+    border-radius: 1em;
+}
+
+H1 {
+    font-size:      large;
+    font-style:     normal;
+    font-weight:    bold;
+    padding:        4px;
+    padding-left:   8px;
+    padding-right:  8px;
+    background:     #98FB98;
+    color:          #ff8c00;
+    border-top:     2px solid #ff8c00;
+    border-bottom:  2px solid #ff8c00;
+    border-left:    2px solid #ff8c00;
+    border-right:   2px solid #ff8c00;
+    border-radius:  8px;
+}
+
+H2 {
+    font-size:      medium;
+    font-style:     normal;
+    font-weight:    bold;
+    padding:        4px;
+    padding-left:   8px;
+    padding-right:  8px;
+    background:     #98FB98;
+    color:          #ff8c00;
+    border-top:     2px solid #ff8c00;
+    border-bottom:  2px solid #ff8c00;
+    border-left:    2px solid #ff8c00;
+    border-right:   2px solid #ff8c00;
+    border-radius:  8px;
+}
+
+H3 {
+    font-size:      small;
+    font-style:     normal;
+    font-weight:    bold;
+    padding:        4px;
+    padding-left:   8px;
+    padding-right:  8px;
+    background:     #98FB98;
+    color:          #ff8c00;
+    border-top:     2px solid #ff8c00;
+    border-bottom:  2px solid #ff8c00;
+    border-left:    2px solid #ff8c00;
+    border-right:   2px solid #ff8c00;
+    border-radius:  8px;
 }
 
 .stock_item {
@@ -60,9 +114,20 @@ td.attr_table_value {
 
 .explanation {
   visibility: hidden;
-  background-color: yellow;
+  background-color: #FFC067;
   z-index: 1;
   position: absolute;
+}
+
+.location:hover .full_location {
+    visibility: visible;
+}
+
+.full_location {
+    visibility: hidden;
+    background-color: #98FB98;
+    z-index: 1;
+    position: absolute;
 }
 
 .active {

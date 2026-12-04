@@ -777,13 +777,16 @@ async def by_type(type_name):
 @storage_manager.get("/details/{item}")
 def details(item):
     """Return the details of an item."""
+    item = lookup(item)
     loc = full_location(item)
     print("made full location", loc, "for", item)
     log.info("made full location %s for %s", loc, item)
     return {'types': hierarchical_type(item),
+            'name': item['name'],
+            'barcode':  item['barcode'],
             'nest': loc,
             'location': location_string(loc),
-            'details': tidy_dictionary(lookup(item))}
+            'details': tidy_dictionary(item)}
 
 def type_attribute(typename, attr, all_types=None, default=None):
     """Return an attribute of a type."""

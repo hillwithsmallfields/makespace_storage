@@ -529,15 +529,20 @@ def consume():
     return titled_page("Item consumed",
                        T.p["Consumption record will go here"])
 
+def location_text(location):
+    """Return text to display a location."""
+    details = get_json(f"/details/{location}")
+    full = details['location']
+    return [T.span(class_='location')[T.a(href=f"/item/{location}")[details['name']],
+                                      T.span(class_='full_location')[full]]]
+
 def add_stock_table(page, item, levels=None):
     editable = logged_in()
     page.append(T.table[
         T.tr[T.th["Location"], T.th["Quantity"], T.th["Adjust by"] if editable else None],
         [[T.tr[
             T.td(class_="stock_item attr_table_label")[
-                T.a(href=f"/item/{location}")[
-                    get_json(f"/name/{location}")['name']
-                ]],
+                location_text(location)],
             T.td[str(count)],
             None if not editable else T.td[T.form(action="/update_stock", method='post')[
                 T.input(type='text', name='delta', value="1"),
@@ -580,6 +585,14 @@ def add_supplies_details(page, supplies):
             T.h2["Supplies"],
             T.ul[[T.li[k, str(v)]
                   for k, v in supplies.items()]]]])
+
+@app.route("/type/<typename>")
+def type_details(typename):
+    page = [T.h1[f'Details of type "{typename}"']]
+    add_related_types(typename, page)
+    page.append([T.h2[f'Items of type "{typename}"'],
+                 list_for_type(typename)])
+    return titled_page(f"Type details for {typename}", T.div[page])
 
 @app.route("/stock/<stocktype>")
 def stock(stocktype):
@@ -647,7 +660,7 @@ def item_home(item=None):
     if (supplies := get_json(f"/supplies/{item_name}")):
         add_supplies_details(panels, supplies)
     panels.append(wrap_box(T.div[T.h2["Types"],
-                                 T.ul[[T.li[T.span(class_="type")[T.a(href=f"/{t}/type")[t]]] for t in types]]],
+                                 T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{t}")[t]]] for t in types]]],
                                T.img(src=f"/barcode/{barcode}")))
     add_details_panels(panels, item_name, res['kind'])
     if (stock_contents := contents['stock']):
@@ -659,14 +672,6 @@ def item_home(item=None):
     return titled_page(title, page,
                        body_params={'onload': "main_page_setup();"},
                        header_params={'current_item': item_name})
-
-@app.route("/<typename>/type")
-def type_details(typename):
-    page = [T.h1[f'Details of type "{typename}"']]
-    add_related_types(typename, page)
-    page.append([T.h2[f'Items of type "{typename}"'],
-                 list_for_type(typename)])
-    return titled_page(f"Type details for {typename}", T.div[page])
 
 def list_for_type(typename):
     """Return the expressionive structure listing the things of the given typename."""

@@ -411,7 +411,7 @@ def location_string(full_loc, sep=", "):
     """Return a string summarising the given hierarchical location data."""
     return ((";".join([location_string(sub) for sub in full_loc])
              if isinstance(full_loc[0], list)
-             else sep.join(f"{surrounder['preposition']} {surrounder['name']}"
+             else sep.join(f"{surrounder.get('preposition', "at")} {surrounder['name']}"
                            for surrounder in full_loc))
             if full_loc
             else "")

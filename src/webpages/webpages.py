@@ -187,7 +187,7 @@ def item_item(item):
 def summarise_one_location(location):
     """Summarise a location."""
     return [[T.span(class_="loc_layer")[
-        f"{layer['preposition']} ",
+        f"{layer.get('preposition', 'at')} ",
         T.a(href=f"/{layer['name']}")[layer['name']]]
              for layer in location]]
 

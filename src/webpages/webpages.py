@@ -58,6 +58,10 @@ def login_status():
 def logged_in():
     return web_auth.current_user() is not None
 
+def top_heading(text, **kwargs):
+    return T.h1(**kwargs)[T.a(href="https://web.makespace.org/")[T.img(height="25", src="https://makespace.github.io/Branding/assets/Logos/makespace_logo.svg")],
+                          text]
+
 def quick_form(current_item=None,
                previous_destination=None):
     return T.div(class_='quick_form')[
@@ -150,7 +154,7 @@ def home_page():
         return item_home(search_item)
     return titled_page(
         "Makespace asset tracker",
-        T.div[T.h1["Makespace asset tracker home page"],
+        T.div[top_heading("Makespace asset tracker home page"),
               T.div[T.h2["Top-level locations"],
                     T.ul[[T.li[T.span(class_="location")[T.a(href=f"/{site}")[site]]]
                           for site in get_json("/sites")['sites']]]],
@@ -167,7 +171,7 @@ def move():
     return titled_page(
         "Move confirmation",
         T.div(class_='move_confirmation')[
-            T.h1["Move confirmation"],
+            top_heading("Move confirmation"),
             T.p[T.a(href=f"/item/{current_item}")[current_item],
                 " is now at ",
                 T.a(href=f"/item/{destination}")[destination],
@@ -428,7 +432,7 @@ def create_something_page(item, hint):
         item = ""
     return titled_page(
         "Create item",
-        T.div[T.h1["Create item"],
+        T.div[top_heading("Create item"),
               T.p[f'"{item or str(barcode)}" was not found in any of our collections.'],
               T.p[f"It looks like it is of type {hint}."],
               T.p["This is your chance to add it to the appropriate collection."
@@ -507,7 +511,7 @@ def search_results_or_create(item, item_fetch_result):
     List ambiguous results, or offer to create an item."""
 
     search_results = get_json("/search", params={'pattern': item})
-    page = [T.h1["No exact match"],
+    page = [top_heading("No exact match"),
             T.p[f'There was no exact match for "{item}".']]
     if any(search_results.values()):
         page.append([T.p["The following partial matches were found:"],
@@ -635,7 +639,7 @@ def add_supplies_details(page, supplies):
 
 @app.route("/type/<typename>")
 def type_details(typename):
-    page = [T.h1[f'Details of type "{typename}"']]
+    page = [top_heading(f'Details of type "{typename}"')]
     add_related_types(typename, page)
     page.append([T.h2[f'Items of type "{typename}"'],
                  list_for_type(typename)])
@@ -645,8 +649,7 @@ def type_details(typename):
 def stock(stocktype):
     """Return a page about a type of stock."""
     data = get_json(f"/levels/{stocktype}")
-    page = [T.div[T.h1["Stock: ",
-                       stocktype]]]
+    page = [T.div[top_heading("Stock: " + stocktype)]]
     add_stock_table(page, stocktype, data)
     return titled_page(stocktype, page)
 
@@ -667,7 +670,7 @@ def item_home(item=None):
     if  res['kind'] == 'type':
         title = f'Type "{item}"'
         page = [T.div(class_='types')
-                [T.h1[title],
+                [top_heading(title),
                  T.h2[f'Items of type "{item}"'],
                  list_for_type(item)]]
         add_related_types(item, page)
@@ -695,7 +698,8 @@ def item_home(item=None):
         summary.append([" and is ",
                         T.span(class_=equipment_class)[get_attribute(item, 'equipment phrase', default='of unknown type')]])
     summary.append(".")
-    page = [T.div[T.h1(class_=f"{equipment_class}_equipment" or "other")["Inventory item: " + title],
+    page = [T.div[top_heading("Inventory item: " + title,
+                              class_=f"{equipment_class}_equipment" or "other"),
                   T.p[summary]]]
     panels = []
     if (picture := get_attribute(item, 'picture', local_only=False)):

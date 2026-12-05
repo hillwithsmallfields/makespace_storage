@@ -112,11 +112,11 @@ MEMBER_PROPERTY_FIELDS = [
     ]
 
 STOCK_FIELDS = [
-    "locations",
+    ["locations", "*The locations in which this type of stock is stored."],
     "Supplier", "Supplier_URL",
-    "Minimum_stock",
-    "Order_size",
-    "Selling_on_price",
+    ["Minimum_stock", "*The stock level that triggers a re-order (not implemented yet)."],
+    ["Order_size", "*The order size to put in (once we have implemented assisted ordering)."],
+    ["Selling_on_price", "*Defined for items we sell on to members, such as food, and laser stock."],
 ]
 
 _database_client = None
@@ -452,13 +452,18 @@ def convert_dict_entries(row):
     Pad barcode numbers where detected."""
     return {k: normalise_field(k, v) for k, v in row.items()}
 
+def filter_empties(dictionary):
+    """Return a copy of a dictionary with empty entries removed.
+    Numeric zeroes are kept, but None and empty strings are dropped."""
+    return {k: v for k, v in dictionary.items() if v or (v == 0)}
+
 def load_table(collection, text):
     """Load data into a database collection from a CSV POST body."""
     count = 0
     failed = 0
     for row in csv.DictReader(io.StringIO(text)):
         try:
-            converted = convert_dict_entries(row)
+            converted = filter_empties(convert_dict_entries(row))
             print("inserting", row, converted)
             res = collection.insert_one(converted)
             count += 1
@@ -656,9 +661,12 @@ async def new_inventory(
         print("    ", k, v)
     print("end of form")
 
-    r = inventory_data().update_one({'barcode': form['barcode']},
-                                    {'$set': convert_dict_entries(form)},
-                                    upsert=True)
+    try:
+        r = inventory_data().update_one({'barcode': form['barcode']},
+                                        {'$set': filter_empties(convert_dict_entries(form))},
+                                        upsert=True)
+    except pymongo.DuplicateKeyError as e:
+        r = {'error': 'DuplicateKeyError', 'details': e}
     return {'created': "inventory item",
             'result': str(r),
             # 'item_name': item_name,
@@ -675,7 +683,7 @@ async def new_member_property(request: Request):
     fields['membership_number'] = int(matched.group(1))
     fields['member_item_number'] = int(matched.group(2))
     r = inventory_data().update_one({'barcode': barcode},
-                                    {'$set': convert_dict_entries(fields)},
+                                    {'$set': filter_empties(convert_dict_entries(fields))},
                                     upsert=True)
     return {'created': "member property item",
             'result': str(r)}

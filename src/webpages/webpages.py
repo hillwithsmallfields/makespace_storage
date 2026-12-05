@@ -32,6 +32,8 @@ app = Flask("storage")
 # Login via Keycloak; anonymous visitors can look but not change anything.
 web_auth.init_app(app, WEB)
 
+NETWORK_TIMEOUT = None;
+
 FIELDS_REFERENCE = "https://github.com/hillwithsmallfields/makespace_storage/blob/trunk/doc/fields.md"
 
 # CORS(app, origins=[WEB+"/*", API+"/*"])
@@ -81,9 +83,11 @@ def quick_form(current_item=None,
                     T.button(type='submit')["Move item"]]]]]
 
 def header(header_params):
+    """Return the structure for our standard page header."""
     return [quick_form(**header_params)]
 
 def footer():
+    """Return the structure for our standard page footer."""
     return [T.hr(),
             T.p["[", T.a(href=WEB)["Assets home"], "][",
                 T.a(href="https://web.makespace.org/")["Makespace"], "][",
@@ -92,6 +96,7 @@ def footer():
             T.p["Generated at ", datetime.datetime.now().isoformat(timespec='seconds')]]
 
 def titled_page(title, page, script="", body_params=None, header_params=None):
+    """Add a title to an expressionive page body, convert it to text, and return that."""
     return str(exprpages.page_text(T.body(**(body_params or {}))[header(header_params or {}),
                                                                  page,
                                                                  footer()],
@@ -100,35 +105,38 @@ def titled_page(title, page, script="", body_params=None, header_params=None):
                                    style_text=get_style()))
 
 def get_script():
+    """Read and return the script file to include inline."""
     with open("static/storage_manager.js") as instream:
         return instream.read()
 
 def get_style():
+    """Read and return the stylesheet to include inline."""
     with open("static/storage_manager.css") as instream:
         return instream.read()
 
 def get_json(path, params=None):
     """Get JSON from the API server."""
-    response = requests.get(f"{API}{path}", params=params or {}, headers=web_auth.api_headers())
+    response = requests.get(f"{API}{path}", params=params or {}, headers=web_auth.api_headers(), timeout=NETWORK_TIMEOUT)
     if response.status_code == 200:
         return response.json()
     raise requests.exceptions.HTTPError(f"Could not get {path}: {response.status_code} with params {params}")
 
 def post_json(path, params=None):
     """Post JSON to the API server."""
-    response = requests.post(f"{API}{path}", json=params or {}, headers=web_auth.api_headers())
+    response = requests.post(f"{API}{path}", json=params or {}, headers=web_auth.api_headers(), timeout=NETWORK_TIMEOUT)
     if response.status_code == 200:
         return response.json()
     raise requests.exceptions.HTTPError(f"Could not post {path}: {response.status_code} with params {params}; response is {response.content}")
 
 def post_form(path, params=None):
     """Post JSON to the API server."""
-    response = requests.post(f"{API}{path}", data=params or {}, headers=web_auth.api_headers())
+    response = requests.post(f"{API}{path}", data=params or {}, headers=web_auth.api_headers(), timeout=NETWORK_TIMEOUT)
     if response.status_code == 200:
         return response.json()
     raise requests.exceptions.HTTPError(f"Could not post {path}: {response.status_code} with params {params}; response is {response.content}")
 
 def get_attribute(item, attribute, local_only=False, default=None):
+    """Get an attribute of an item from the API."""
     return get_json(f"/attribute/{item}/{attribute}",
                     params=({'local_only': True}
                             if local_only
@@ -250,6 +258,10 @@ def type_value(descr, value, item_dict):
     # the edit form.
     return T.a(href=item_dict.get(just_name(descr)+"_URL"))[value]
 
+def date_value(descr, value, item_dict):
+    # For now, it's the same result as not having a display handler,
+    return T.a(href=item_dict.get(just_name(descr)+"_URL"))[value]
+
 def edit_supplies(descr, value, item_dict):
     # For now, it's the same result as not having an edit handler, but
     # I'd like it to put in multiple <select>s plus a way of adding
@@ -287,16 +299,25 @@ def edit_type(descr, value, item_dict):
                    name=(name := just_name(descr)),
                    value=item_dict.get(name, ""))
 
+def edit_date(descr, value, item_dict):
+    # For now, it's the same result as not having an edit handler, but
+    # I'd like to either put a date picker, or a checker, here.
+    return T.input(type='text',
+                   name=(name := just_name(descr)),
+                   value=item_dict.get(name, ""))
+
 NAME_DISPLAY_HANDLERS = {
     'supplies': supplies_value,
     'location': location_value,
     'type': type_value,
+    'date': date_value,
 }
 
 EDIT_HANDLERS = {
     'supplies': edit_supplies,
     'location': edit_location,
     'type': edit_type,
+    'date': edit_date,
 }
 
 def linked_value(descr, value, item_dict):
@@ -313,7 +334,7 @@ def extra_form_fields(fieldnames, values_dict):
     """Return a table of form fields for setting details of an item.
     See `extra_display_fields` for details of what can be in a descriptor."""
     return [[T.tr[T.td(class_='attr_table_label')[name_text(descr, FIELDS_REFERENCE)],
-                   T.td[EDIT_HANDLERS[descr[2]](descr, values_dict.get(name, ""), values_dict)
+                   T.td[EDIT_HANDLERS[descr[2]](descr, values_dict.get(just_name(descr), ""), values_dict)
                          if isinstance(descr, list) and len(descr) >= 3
                          else T.input(type='text',
                                       name=(name := just_name(descr)),
@@ -351,6 +372,19 @@ def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
                            if get_existing
                            else {}))],
         T.button(type='submit')["Create inventory item"]]]
+
+def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
+    extra_fields = get_json("/suggested_fields")['member_property']
+    return T.div[T.form(action="/new_member_property", method='post')[
+        T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='barcode')["Barcode:"]],
+                     T.td[T.input(type='text', name='barcode', value=str(barcode))]],
+                T.tr[T.td(class_='attr_table_label')[T.label(for_='item_type')["Item number:"]],
+                     T.td[T.select(name='item_number', id='item_type')[type_selector()]]],
+                extra_form_fields(extra_fields,
+                                  (get_json(f"/attributes/{item_name}/{';'.join(extra_fields)}")
+                           if get_existing
+                           else {}))],
+        T.button(type='submit')["Create member property item"]]]
 
 def stock_type_create_or_edit_form(item_name="", get_existing=True):
     extra_fields = get_json("/suggested_fields")['stock']
@@ -394,7 +428,9 @@ def create_something_page(item, hint):
         item = ""
     return titled_page(
         "Create item",
-        T.div[T.p[f'"{item or str(barcode)}" (type {type(barcode)} was not found in any of our collections.'],
+        T.div[T.h1["Create item"],
+              T.p[f'"{item or str(barcode)}" was not found in any of our collections.'],
+              T.p[f"It looks like it is of type {hint}."],
               T.p["This is your chance to add it to the appropriate collection."
                   if logged_in()
                   else ["You will need to ",
@@ -402,14 +438,16 @@ def create_something_page(item, hint):
                         " before you can add it."]],
               switchable_panel(switcher_id='creator_switcher',
                                panels={'inventory': inventory_create_or_edit_form(item, barcode, False),
+                                       'member_property': member_property_create_or_edit_form(item, barcode, False),
                                        'type': inventory_type_create_or_edit_form(item, False),
                                        'stocktype': stock_type_create_or_edit_form(item, False),
                                        'stockcode': stock_link_barcode_to_stock_type_form(item, barcode, False)},
                                labels={'inventory': "Inventory item",
+                                       'member_property': "Member property",
                                        'type': "Inventory type",
                                        'stocktype': "Stock type",
                                        'stockcode': "Link barcode to stock type"},
-                               order=['inventory', 'type', 'stocktype', 'stockcode'],
+                               order=['inventory', 'member_property', 'type', 'stocktype', 'stockcode'],
                                buttons_side='top',
                                initial=hint or 'inventory')])
 
@@ -417,20 +455,29 @@ def create_something_page(item, hint):
 def new_type():
     name = request.form.get('name')
     item_type = request.form.get('item_type')
-    j = post_json("/new_type", params={'name': name, 'item_type': item_type})
+    j = post_form("/new_type", params={'name': name, 'item_type': item_type})
     return titled_page("Creating type", T.p["Creating type with result ", str(j)])
 
 @app.route("/new_stock", methods=['post'])
 def new_stock():
-    j = post_json("/new_stock")
+    # TODO: add whatever fields are present
+    j = post_form("/new_stock")
     return titled_page("Creating stock", T.p["Creating stock with result ", str(j)])
 
 @app.route("/new_inventory", methods=['post'])
 def new_inventory():
     item_name = request.form.get('item_name')
     item_type = request.form.get('item_type')
-    j = post_json("/new_inventory", params={'item_name': item_name, 'item_type': item_type})
+    barcode = request.form.get('barcode')
+    # TODO: add whatever fields are present
+    j = post_form("/new_inventory", params={'item_name': item_name, 'item_type': item_type, 'barcode': barcode})
     return titled_page("Creating inventory", T.p["Creating inventory with result ", str(j)])
+
+@app.route("/new_member_property", methods=['post'])
+def new_member_property():
+    # TODO: add whatever fields are present
+    j = post_form("/new_member_property", params={'barcode': request.form('barcode')})
+    return titled_page("Creating inventory", T.p["Creating member property with result ", str(j)])
 
 def get_subtypes(ty):
     return [st for st in get_json(f"/subtypes/{ty}") if st != ty]
@@ -627,6 +674,8 @@ def item_home(item=None):
         return titled_page(title, page)
     if res['kind'] == 'new_inventory':
         return redirect(f"/item/{res['barcode']}/new/inventory")
+    if res['kind'] == 'new_member_property':
+        return redirect(f"/item/{res['barcode']}/new/member_property")
     if res['kind'] == 'new_stock':
         return redirect(f"/item/{res['barcode']}/new/stockcode")
     if res['kind'] == 'stock':
@@ -639,7 +688,6 @@ def item_home(item=None):
     barcode = details['details']['barcode']
     links = res['links']
     contents = get_json(f"/contents/{item}")
-    inventory = contents['inventory']
     location = details['nest']
     title = f"{item_name} ({item_type})"
     summary = [item_name, " is a ", res['kind'], " item ", summarise_location(location)]
@@ -650,24 +698,27 @@ def item_home(item=None):
     page = [T.div[T.h1(class_=f"{equipment_class}_equipment" or "other")["Inventory item: " + title],
                   T.p[summary]]]
     panels = []
-    if inventory:
-        panels.append(T.div(class_='contents')[
-            T.h2["Inventory contents"],
-            T.ul[[T.li[T.span(class_="inv_item")[T.a(href=f"/item/{dweller['name']}")[dweller['name']]]]
-                  for dweller in inventory]]])
     if (picture := get_attribute(item, 'picture', local_only=False)):
         panels.append(T.div(class_='picture')[T.img(src=picture)])
     if (supplies := get_json(f"/supplies/{item_name}")):
         add_supplies_details(panels, supplies)
-    panels.append(wrap_box(T.div[T.h2["Types"],
-                                 T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{t}")[t]]] for t in types]]],
-                               T.img(src=f"/barcode/{barcode}")))
-    add_details_panels(panels, item_name, res['kind'])
+    if (inventory := contents['inventory']):
+        panels.append(T.div(class_='contents')[
+            T.h2["Inventory contents"],
+            T.ul[[T.li[T.span(class_="inv_item")[T.a(href=f"/item/{dweller['name']}")[dweller['name']]]]
+                  for dweller in inventory]]])
+    if (member_property := contents['member_property']):
+        panels.append(T.div[T.h2["Member property"]],
+                      )
     if (stock_contents := contents['stock']):
         panels.append(T.div[T.h2["Stock contents"],
                           T.table[[T.tr[T.td(class_="stock_item")[T.a(href=f"/stock/{dweller['name']}")[dweller['name']]],
                                         T.td[str(dweller['quantity'])]]
                                 for dweller in stock_contents]]])
+    panels.append(wrap_box(T.div[T.h2["Types"],
+                                 T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{t}")[t]]] for t in types]]],
+                               T.img(src=f"/barcode/{barcode}")))
+    add_details_panels(panels, item_name, res['kind'])
     page.append(wrap_box(*panels))
     return titled_page(title, page,
                        body_params={'onload': "main_page_setup();"},

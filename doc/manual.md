@@ -9,22 +9,18 @@ principally to help members find things (and to find where to put them
 back to after use) but also potentially to help owners look after the
 equipment.
 
-The system has two main collections, which are handled differently:
+The system has three main collections, which are handled differently:
 
  - inventory
 
  - stock
 
-The inventory contains persistent items such as equipment and
-locations.  Each item has its own entry in the inventory collection,
-even if there are multiple identical items of a type (such as
-3D-printers).
+ - members' property
 
-Stock items are typically transient, and the stock collection has an
-entry for each type of stock item, along with an indication of the
-number currently held.  For example, all rolls of paper towel come
-under one entry in the collection, rather than being tracked
-individually.
+The inventory contains persistent items that are part of Makespace,
+such as equipment and locations.  Each item has its own entry in the
+inventory collection, even if there are multiple identical items of a
+type (such as 3D-printers).
 
 Inventory items are each identified by a barcode number, allocated
 from the "internal organisational use" block of the EAN-13 barcode
@@ -32,14 +28,25 @@ number space (040... to 049...; I have of course chosen 042... as a
 well-known number).  They also have names, which must be unique; the
 system can find an item from either the number or the name.
 
+Stock items are typically transient, and the stock collection has an
+entry for each type of stock item, along with an indication of the
+number currently held.  For example, all rolls of paper towel come
+under one entry in the collection, rather than being tracked
+individually.
+
 Stock items are identified by type name; any barcodes on them are the
 "shop" barcodes (EAN-13 etc).  There may be multiple barcodes for the
 same type of item, for example from different suppliers.
 
+The members' property collection holds items that members have brought
+in.  The membership number is encoded in the barcode, and the item
+must be datestamped with when it was brought in.
+
 Locations
 ---------
 
-Each inventory item has a location (such as a room or a shelf), which
+Each inventory item (and each item brought in by members)
+has a location (such as a room or a shelf), which
 is itself an inventory item which in turn has a location; thus, there
 is a location hierarchy to pin down where something is: for example,
 it could be in a particular box, which is on a shelf, which is in a
@@ -48,7 +55,8 @@ those location levels is an inventory item, and will have a barcode
 sticker on it.
 
 Stock items may have multiple locations, as all the stock of one type
-may not fit in a single location.
+may not fit in a single location, and for each of those locations, the
+quantity stored there is recorded.
 
 (Top-level locations, i.e. buildings, are in location 0.  Location
 0420000000404 is reserved for things that are not found, i.e. lost.)
@@ -66,7 +74,7 @@ these will be the normal way to access the system as an end user or as
 an administrator.  The mobile app interface will be similar to the web
 interface, but will integrate the mobile's barcode scanner facility.
 
-The URL paths for most operations start with the barcode or name of
+URL paths not beginning with an operation name start with the barcode or name of
 the item, so we can make the barcode labels self-explanatory, with
 text like "assets.makespace.org/\<n\>" above the printed number.  This
 gives each item a generated home page, which you can reach by typing
@@ -77,7 +85,7 @@ of an inventory item, the server also searches for matching stock,
 then for types.  If it finds a type, the server lists all items of
 that type.
 
-Operations which modify the data will require login; read operations
+Operations which modify the data require login; read operations
 can harmlessly be anonymous.
 
 There may later be some handheld scanning terminals in the space,

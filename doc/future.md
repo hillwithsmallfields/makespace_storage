@@ -9,6 +9,13 @@ whose current stock level has dropped down to their set trigger level
 for re-ordering.  The `Supplier_page_URL` field of the database can be
 shown to help with re-ordering.
 
+Stock details
+-------------
+
+Look up new stock barcodes on
+[openfoodfacts](https://world.openfoodfacts.org/api/v2/product/{barcode}.json)
+to get details if they are foods.
+
 History
 -------
 

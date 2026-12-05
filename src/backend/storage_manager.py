@@ -21,13 +21,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import auth
 
+log = logging.getLogger(__name__)
+log.setLevel(logging.DEBUG)
+
 # Anyone may read; every other method needs a Keycloak login (see auth.py).
 storage_manager = FastAPI(dependencies=[Depends(auth.enforce_write_policy)])
-
-INVENTORY_BARCODE_BASE = "042000000000"
-INVENTORY_BARCODE_REGEXP = re.compile("^0?42[0-9]{10}$")
-BARCODE_REGEXP = re.compile("^[0-9]{1,13}$")
-DUMMY_BARCODE_BASE = "099000000000"
 
 storage_manager.add_middleware(
     CORSMiddleware,
@@ -37,15 +35,51 @@ storage_manager.add_middleware(
     allow_headers=["*"],
 )
 
-log = logging.getLogger(__name__)
-log.setLevel(logging.DEBUG)
+# Barcodes in general
+BARCODE_REGEXP = re.compile("^[0-9]{1,13}$")
+DUMMY_BARCODE_BASE = "099000000000"
+
+# For things that are part of Makespace:
+INVENTORY_BARCODE_BASE = "042000000000"
+INVENTORY_BARCODE_REGEXP = re.compile("^0?42[0-9]{10}$")
+
+# For things that members have brought in:
+MEMBER_ITEMS_BARCODE_BASE = "044000000000"
+# split the digits into member number (6 digits) and item number (4 digits):
+MEMBER_ITEMS_BARCODE_REGEXP = re.compile("^0?44([0-9]{6})([0-9]{4})$")
+
+def is_barcode(code):
+    """Return whether a string looks like a barcode (rather than name).
+    If an int is given, it is assumed to be a barcode."""
+    return (isinstance(code, int)
+            or BARCODE_REGEXP.match(code))
+
+def is_inventory(barcode):
+    """Return whether a barcode is an inventory barcode."""
+    return INVENTORY_BARCODE_REGEXP.match(str(barcode))
+
+def is_member_property(barcode):
+    """Return whether a barcode is a member's property barcode."""
+    return MEMBER_ITEMS_BARCODE_REGEXP.match(str(barcode))
+
+def member_property_numbers(barcode):
+    """Return the member number and their item number, from a barcode."""
+    matched = MEMBER_ITEMS_BARCODE_REGEXP.match(str(barcode))
+    return ((int(matched.group(1)), int(matched.group(2)))
+            if matched
+            else None)
+
+def is_stock(barcode):
+    """Return whether a barcode is a stock barcode."""
+    return not (is_inventory(barcode) or is_member_property(barcode))
 
 # Some suggested field names for inventory items.  Each entry is the
 # name followed by an explanatory text suitable for use as a tooltip.
 # The explanatory text begins with a "*" if the field is meaningful to
 # the storage manager software; fields without this are simply stored
 # by it, along with arbitrary other fields not listed here: these are
-# simply suggestions offered in the editing form.
+# simply suggestions offered in the editing form.  A third entry in the
+# list indicates what type of editing widget to provide for it.
 INVENTORY_FIELDS = [
     ["barcode", "*The barcode of the item."],
     ["name", "*The name of the item"],
@@ -70,6 +104,13 @@ INVENTORY_FIELDS = [
     ["Grid_location", "The metre square coordinates as letters (across) and numbers (away)."],
 ]
 
+MEMBER_PROPERTY_FIELDS = [
+    ["Arrival_date", "The date you brought the item into the space.", 'date'],
+    ["location", "*The location of the item.", 'location'],
+    ["name", "A name for the item.  Does not have to be unique."],
+    ["Description", "A short free-text description of the item."]
+    ]
+
 STOCK_FIELDS = [
     "locations",
     "Supplier", "Supplier_URL",
@@ -83,6 +124,7 @@ _types = None
 _stock_types = None
 _inventory = None
 _stock = None
+_members_property = None
 
 def _ensure_database():
     """Ensure that we have a connection to the database."""
@@ -152,11 +194,35 @@ def stock_data():
     - type (which should match a type in the stock_types_data collection)
     - location (as a barcode)
     - quantity
+
+    There may be multiple rows for the same type, as the objects may be stored
+    in multiple locations.
     """
     global _stock
     if _stock is None:
         _stock = _ensure_database()['stock']
     return _stock
+
+def members_property_data():
+    """Get the members' property collection from the database.
+
+    Each row must define:
+    - barcode
+    - location
+    - date of arrival
+
+    It is helpful if it also defines:
+    - name
+    - description
+
+    Any other fields may be given too.
+    """
+    global _members_property
+    if _members_property is None:
+        _members_property = _ensure_database()['members_property']
+        _members_property.create_index('name', unique=True) # ignored if it already exists
+        _members_property.create_index('barcode', unique=True) # ignored if it already exists
+    return _members_property
 
 def name_to_id(name):
     """Return the barcode of the item with the given name."""
@@ -226,14 +292,23 @@ def lookup(name_or_barcode):
     if is_barcode(name_or_barcode):
         barcode = normalise_barcode(name_or_barcode)
         is_inv = is_inventory(barcode)
+        is_memprop = is_member_property(barcode)
         print("looking up barcode", barcode)
-        found = ((inventory_data if is_inv else stock_data)()
+        found = ((inventory_data
+                  if is_inv
+                  else (members_property_data
+                        if is_memprop
+                        else stock_data))()
                  .find_one({'barcode': int(barcode)}))
         if found:
-            print("found", "inventory" if is_inv else "stock", "barcode", barcode, "pointing to", found)
-            return mark_kind(found, 'inventory' if is_inv else 'stock')
+            print("found", "inventory" if is_inv else ("memprop" if is_memprop else "stock"), "barcode", barcode, "pointing to", found)
+            return mark_kind(found, ('inventory'
+                                     if is_inv
+                                     else ('member-property'
+                                           if is_memprop
+                                           else 'stock')))
         print("did not find barcode", barcode)
-        return {'kind': 'new_inventory' if is_inv else 'new_stock',
+        return {'kind': 'new_inventory' if is_inv else ('new_member_property' if is_memprop else 'new_stock'),
                 'barcode': int(barcode)}
     if (item := inventory_data().find_one({'name': name_or_barcode})):
         return mark_kind(item, 'inventory')
@@ -243,29 +318,29 @@ def lookup(name_or_barcode):
         return mark_kind(item, 'type')
     return None
 
-def direct_contents(location_barcode):
+def direct_contents(location_barcode, collection):
     """Return a list of things that have the given barcode as their location."""
     return list(tidy_dictionary(d)
-                for d in inventory_data().find({'location': location_barcode}))
+                for d in collection.find({'location': location_barcode}))
 
-def inventory_contents(location, recursive=False):
+def inventory_contents(location, collection, recursive=False):
     """Return the contents of the given location.
     The location may be given by barcode or name.
     With the recursive flag, add a 'contents' entry for each item."""
 
-    def add_contents(entry):
+    def add_contents(entry, collection):
         """Add to this entry a 'contents' list of the things that list it as their location.
         Recurse down."""
-        things = direct_contents(entry['barcode'])
+        things = direct_contents(entry['barcode'], collection)
         if things:
             for thing in things:
                 add_contents(thing)
             entry['contents'] = things
 
-    top_level = direct_contents(lookup(location)['barcode'])
+    top_level = direct_contents(lookup(location)['barcode'], collection)
     if recursive:
         for entry in top_level:
-            add_contents(entry)
+            add_contents(entry, collection)
     return top_level
 
 def set_location(location_id, barcode):
@@ -377,7 +452,7 @@ def convert_dict_entries(row):
     Pad barcode numbers where detected."""
     return {k: normalise_field(k, v) for k, v in row.items()}
 
-def load_table(collection, text, key='name'):
+def load_table(collection, text):
     """Load data into a database collection from a CSV POST body."""
     count = 0
     failed = 0
@@ -477,6 +552,16 @@ async def dump_inventory():
     """Return the database inventory as CSV text."""
     return dump_table(inventory_data(), left_keys=['barcode', 'name', 'type', 'location', 'square'])
 
+@storage_manager.post("/load-members-property")
+async def load_members_property(request: Request, user: auth.AdminUser):
+    """Load data into the database members_property from a CSV POST body."""
+    return load_table(members_property_data(), (await request.body()).decode("utf-8"))
+
+@storage_manager.get("/dump-members-property")
+async def dump_members_property():
+    """Return the database members-property as CSV text."""
+    return dump_table(members_property_data(), left_keys=['barcode', 'name', 'type', 'location', 'square'])
+
 @storage_manager.post("/empty-inventory")
 async def empty_inventory():
     """Remove all inventory data, ready for re-loading from CSV."""
@@ -498,7 +583,7 @@ async def empty_stock():
     empty_table(stock_data())
 
 @storage_manager.get("/search")
-def search(pattern):
+async def search(pattern):
     """Look for matches for a pattern."""
     return {'inventory': [tidy_dictionary(m) for m in inventory_data().find({'name': {'$regex': pattern}})],
             'stock': [tidy_dictionary(m) for m in stock_data().find({'name': {'$regex': pattern}})],
@@ -511,7 +596,7 @@ async def root():
     return {"message": "This is the makespace.org storage manager."}
 
 @storage_manager.get("/whoami")
-def whoami(user: auth.CurrentUser):
+async def whoami(user: auth.CurrentUser):
     """Say who the caller is: their username, level ('user' or 'admin')
     and membership number, or that they are anonymous."""
     return user.as_dict() if user else {'authenticated': False, 'level': None}
@@ -522,44 +607,82 @@ async def sites():
     return {'sites': [site['name'] for site in inventory_data().find({'location': int(normalise_barcode(0))})]}
 
 @storage_manager.get("/inventory-types")
-def inventory_types():
+async def inventory_types():
     """Return all the inventory types."""
     return {'types': [t['name'] for t in types_data().find({})]}
 
 @storage_manager.get("/stock-types")
-def stock_types():
+async def stock_types():
     """Return all the stock types."""
     return {'types': sorted(set([t['name'] for t in stock_types_data().find({})]
                                 + [t['name'] for t in stock_data().find({})]))}
 
 @storage_manager.get("/top-level-types")
-def top_level_types():
+async def top_level_types():
     """Return the top-level types.
     This is the types that have no parent type."""
     return {'types': [t['name'] for t in types_data().find({'parent': ""})]}
 
 @storage_manager.get("/suggested_fields")
-def suggested_fields():
+async def suggested_fields():
     return {'inventory': INVENTORY_FIELDS,
+            'member_property': MEMBER_PROPERTY_FIELDS,
             'stock': STOCK_FIELDS}
 
 @storage_manager.post("/new_inventory")
-def new_inventory(request: Request):
-    item_name = request.query_params['item_name']
-    fields = dict(request.query_params.items())
-    if not fields.get('barcode'):
-        fields['barcode'] = next_dummy_barcode()
-    print("new inventory with fields", fields)
-    r = inventory_data().update_one({'name': item_name}, # TODO: perhaps? identify it by barcode rather than name
-                                    {'$set': convert_dict_entries(fields)},
+async def new_inventory(
+        # item_name: Annotated[str, Form()],
+        # barcode: Annotated[str, Form()]
+        request: Request
+):
+    # fields = dict(request.query_params.items())
+    # print(len(fields), "fields in new inventory request")
+    # for k, v in fields.items():
+    #     print("new inventory:", k, v)
+    # # print(len(fields), "fields in new inventory form")
+    # print("form items")
+    # for k, v in (await request.form()).items():
+    #     print("new inventory form:", k, v)
+    # item_name = request.query_params.get('item_name', "anon")
+    # fields = dict(request.query_params.items())
+    # if not fields.get('barcode'):
+    #     fields['barcode'] = next_dummy_barcode()
+    # print("new inventory with fields", fields)
+
+    form = dict(await request.form())
+
+    print("listing form")
+    for k, v in form.items():
+        print("    ", k, v)
+    print("end of form")
+
+    r = inventory_data().update_one({'barcode': form['barcode']},
+                                    {'$set': convert_dict_entries(form)},
                                     upsert=True)
     return {'created': "inventory item",
             'result': str(r),
-            'item_name': item_name,
-            'item_type': request.query_params['item_type']}
+            # 'item_name': item_name,
+            'item_name': form['item_name'],
+            # 'item_type': request.query_params['item_type'],
+            'item_type': form['item_type'],
+            }
+
+@storage_manager.post("/new_member_property")
+async def new_member_property(request: Request):
+    fields = dict(request.query_params.items())
+    barcode = str(fields['barcode'])
+    matched = MEMBER_ITEMS_BARCODE_REGEXP.match(barcode)
+    fields['membership_number'] = int(matched.group(1))
+    fields['member_item_number'] = int(matched.group(2))
+    r = inventory_data().update_one({'barcode': barcode},
+                                    {'$set': convert_dict_entries(fields)},
+                                    upsert=True)
+    return {'created': "member property item",
+            'result': str(r)}
 
 @storage_manager.post("/new_stock")
-def new_stock(request: Request):
+async def new_stock(request: Request):
+    """Add a new stock item."""
     item_name = request.query_params['item_name']
     item_type = request.query_params['item_type']
     print("in new_stock_item post with name", item_name, "and item type", item_type)
@@ -569,7 +692,7 @@ def new_stock(request: Request):
             'item_type': item_type}
 
 @storage_manager.post("/new_type")
-def new_type(request: Request):
+async def new_type(request: Request):
     # TODO: complete this
     for k, v in request.query_params.items():
         print("  got param", k, v)
@@ -579,7 +702,7 @@ def new_type(request: Request):
             'type': type_name}
 
 @storage_manager.post("/link_stock_type")
-def link_stock_type(request: Request):
+async def link_stock_type(request: Request):
     """Link a shop barcode to a stock type."""
     type_name = request.query_params['type_name']
     if type_name == "New stock type":
@@ -605,7 +728,7 @@ def links_for_item(base_url: str, item: dict):
         links['move'] = f"{base_url}/move/" + "{location}"
     if False:                   # don't allow this while the project is at the demo stage
         links['delete'] = f"{base_url}/delete"
-    if 'barcode' in item and direct_contents(item['barcode']):
+    if 'barcode' in item and direct_contents(item['barcode'], inventory_data()):
         links['contains'] = f"{base_url}/contains"
     return links
 
@@ -630,7 +753,7 @@ async def item_home(item, request: Request):
                               'barcode': item_dict['barcode']})))
 
 @storage_manager.get("/supplies/{item}")
-def supplies(item):
+async def supplies(item):
     """Return the supplies for an item."""
     types = stock_types_data()
     return {st: {defn['barcode'] for defn in types.find({'name': st})}
@@ -675,7 +798,7 @@ async def stock_locations(stocktype):
     return locations_of_stock(stocktype)
 
 @storage_manager.get("/levels/{item}")
-def stock_levels(item):
+async def stock_levels(item):
     """Return the stock levels of an item."""
     # TODO: check this
     print("getting stock levels of", item)
@@ -689,7 +812,7 @@ def stock_levels(item):
     return result
 
 @storage_manager.post("/update_stock")
-def update_stock(action: Annotated[str, Form()],
+async def update_stock(action: Annotated[str, Form()],
                  delta: Annotated[int, Form()],
                  stock_item: Annotated[str, Form()],
                  location: Annotated[str, Form()],
@@ -775,15 +898,15 @@ async def by_type(type_name):
             for x in inventory_data().find({'type': {'$in': list(subtypes_set(type_name))}})]
 
 @storage_manager.get("/details/{item}")
-def details(item):
+async def details(item):
     """Return the details of an item."""
     item = lookup(item)
     loc = full_location(item)
-    print("made full location", loc, "for", item)
-    log.info("made full location %s for %s", loc, item)
-    return {'types': hierarchical_type(item),
-            'name': item['name'],
-            'barcode':  item['barcode'],
+    return {'kind': item['kind'],
+            'types': hierarchical_type(item),
+            'name': item.get('name', ""),
+            'barcode': item['barcode'],
+            'description': item.get('description'),
             'nest': loc,
             'location': location_string(loc),
             'details': tidy_dictionary(item)}
@@ -819,12 +942,12 @@ def item_attribute(item, attr, local_only=None):
     return None
 
 @storage_manager.get("/attribute/{item}/{attr}")
-def attribute(item, attr):
+async def attribute(item, attr):
     """FastAPI wrapper for `item_attribute`."""
     return {attr: item_attribute(item, attr)}
 
 @storage_manager.get("/attributes/{item}/{attrs}")
-def attributes(item, attrs):
+async def attributes(item, attrs):
     """FastAPI wrapper for `item_attributes`."""
     return {attr: value
             for attr in attrs.split(';')
@@ -844,7 +967,12 @@ async def list_contents(location, recursive:bool = False):
     return {'location': location,
             'inventory': [tidy_dictionary(x)
                           for x in inventory_contents(location,
+                                                      inventory_data(),
                                                       recursive)],
+            'member_property': [tidy_dictionary(x)
+                                for x in inventory_contents(location,
+                                                            members_property_data(),
+                                                            recursive)],
             'stock': [tidy_dictionary(x)
                       for x in stock_contents_at_location(location)]}
 
@@ -856,20 +984,6 @@ async def map_contents(location: int=0, items=None):
     # TODO: get the items within the location, and make their coordinates relative to the location
     # TODO: set the type of the resulting data
     return data         # TODO
-
-def is_barcode(code):
-    """Return whether a string looks like a barcode (rather than name).
-    If an int is given, it is assumed to be a barcode."""
-    return (isinstance(code, int)
-            or BARCODE_REGEXP.match(code))
-
-def is_inventory(barcode):
-    """Return whether a barcode is an inventory barcode."""
-    return INVENTORY_BARCODE_REGEXP.match(str(barcode))
-
-def is_stock(barcode):
-    """Return whether a barcode is a stock barcode."""
-    return not is_inventory(barcode)
 
 @storage_manager.post("/move")
 async def move(item: Annotated[str, Form()],

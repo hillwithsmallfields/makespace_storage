@@ -75,7 +75,7 @@ def quick_form(current_item=None,
                     T.label(for_="item")["Name or barcode"],
                     T.input(type="text", name="item", id="item_to_find", autofocus=True),
                     T.button(type='submit')["Find item"]]]],
-        None if ((not logged_in()) and (not item_page)) else T.div(class_='mover')[
+        None if ((not logged_in()) or (not item_page)) else T.div(class_='mover')[
             T.form(action="/move", method='post')[
                 T.fieldset[
                     T.legend["Item mover"],

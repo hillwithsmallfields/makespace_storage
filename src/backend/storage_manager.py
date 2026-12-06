@@ -363,6 +363,7 @@ def set_location(location_id, barcode):
 def locations_for(typename):
     """Return the names of locations that a given type of item may be stored in.
     Uses the 'fits' column of the types database, which is a semicolon-separated list of location types."""
+    # TODO: if the typename is empty, allow everything except boxes
     fitting_location_types = [loctype.strip()
                               for loctype in (type_attribute(typename, 'fits', default="").split(';')) or []]
     return {'location_types': fitting_location_types,

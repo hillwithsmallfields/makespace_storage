@@ -390,9 +390,12 @@ def type_selector(kind='inventory-'):
     return [[T.option(value=typename)[typename]
              for typename in sorted(get_json(f"/{kind}types")['types'])]]
 
+def fields_query(fields):
+    return ';'.join(just_name(f) for f in fields)
+
 def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     extra_fields = get_json("/suggested_fields")['inventory']
-    extra_fields_query = ';'.join(extra_fields)
+    extra_fields_query = fields_query(extra_fields)
     return T.div[T.form(action="/new_inventory", method='post')[
         T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='barcode')["Barcode:"]],
                      T.td[T.input(type='text', name='barcode', value=str(barcode))]],
@@ -404,7 +407,9 @@ def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
                                   (get_json(f"/attributes/{item_name}/{extra_fields_query}")
                                    if get_existing
                                    else {}),
-                                  provenance=get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}"))],
+                                  provenance=(get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}")
+                                              if item_name
+                                              else {}))],
         T.button(type='submit')["Create inventory item"]]]
 
 def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
@@ -412,10 +417,10 @@ def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=Tr
     return T.div[T.form(action="/new_member_property", method='post')[
         T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='barcode')["Barcode:"]],
                      T.td[T.input(type='text', name='barcode', value=str(barcode))]],
-                T.tr[T.td(class_='attr_table_label')[T.label(for_='item_type')["Item number:"]],
+                T.tr[T.td(class_='attr_table_label')[T.label(for_='item_type')["Item type:"]],
                      T.td[T.select(name='item_number', id='item_type')[type_selector()]]],
                 extra_form_fields(extra_fields,
-                                  (get_json(f"/attributes/{item_name}/{';'.join(extra_fields)}")
+                                  (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
                            if get_existing
                            else {}))],
         T.button(type='submit')["Create member property item"]]]
@@ -426,7 +431,7 @@ def stock_type_create_or_edit_form(item_name="", get_existing=True):
         T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='item_name')["Stock type name"]],
                      T.td[T.input(type='text', name='item_name', value=item_name)]],
                 extra_form_fields(get_json("/suggested_fields")['stock'],
-                                  (get_json(f"/attributes/{item_name}/{';'.join(extra_fields)}")
+                                  (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
                            if get_existing
                            else {}))],
         T.button(type='submit')["Create stock item type"]]]
@@ -669,8 +674,8 @@ def add_stock_table(page, item, levels=None):
 
 def add_details_panels(page, item_name, kind='inventory'):
     extra_fields = get_json("/suggested_fields")[kind]
-    extra_fields_query = ';'.join(just_name(f) for f in extra_fields)
-    extra_values = get_json(f"/attributes/{item_name}/{';'.join(just_names(extra_fields))}")
+    extra_fields_query = fields_query(extra_fields)
+    extra_values = get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
     provenance = get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}")
     display_fields = extra_display_fields(extra_fields, extra_values, provenance=provenance)
     if not logged_in():

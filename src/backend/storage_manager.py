@@ -119,6 +119,10 @@ STOCK_FIELDS = [
     ["Selling_on_price", "*Defined for items we sell on to members, such as food, and laser stock."],
 ]
 
+STOCKTYPE_FIELDS = [
+    "Supplier", "Supplier_URL",
+]
+
 _database_client = None
 _types = None
 _stock_types = None
@@ -307,6 +311,8 @@ def lookup(name_or_barcode):
                                      else ('member-property'
                                            if is_memprop
                                            else 'stock')))
+        if (found := stock_types_data().find_one({'barcode': name_or_barcode})):
+            return mark_kind(found, 'stocktype')
         print("did not find barcode", barcode)
         return {'kind': 'new_inventory' if is_inv else ('new_member_property' if is_memprop else 'new_stock'),
                 'barcode': int(barcode)}
@@ -316,6 +322,8 @@ def lookup(name_or_barcode):
         return mark_kind(item, 'stock')
     if (item := types_data().find_one({'name': name_or_barcode})):
         return mark_kind(item, 'type')
+    if (item := stock_types_data().find_one({'name': name_or_barcode})):
+        return mark_kind(item, 'stocktype')
     return None
 
 def direct_contents(location_barcode, collection):
@@ -619,20 +627,26 @@ async def inventory_types():
 @storage_manager.get("/stock-types")
 async def stock_types():
     """Return all the stock types."""
-    return {'types': sorted(set([t['name'] for t in stock_types_data().find({})]
-                                + [t['name'] for t in stock_data().find({})]))}
+    return {'types': sorted(set([t.get('name', "<unnamed>") for t in stock_types_data().find({})]
+                                + [t.get('name', "<unnamed>") for t in stock_data().find({})]))}
 
 @storage_manager.get("/top-level-types")
 async def top_level_types():
     """Return the top-level types.
     This is the types that have no parent type."""
-    return {'types': [t['name'] for t in types_data().find({'parent': ""})]}
+    types = list(types_data().find(
+        # this stopped working, I'm not sure why; I've replaced it with the filter below
+        # {'parent': ""}
+        {}
+    ))
+    return {'types': [t['name'] for t in types if not t.get('parent')]}
 
 @storage_manager.get("/suggested_fields")
 async def suggested_fields():
     return {'inventory': INVENTORY_FIELDS,
             'member_property': MEMBER_PROPERTY_FIELDS,
-            'stock': STOCK_FIELDS}
+            'stock': STOCK_FIELDS,
+            'stocktype': STOCKTYPE_FIELDS}
 
 @storage_manager.post("/new_inventory")
 async def new_inventory(
@@ -715,14 +729,14 @@ async def new_type(request: Request):
             'type': type_name}
 
 @storage_manager.post("/link_stock_type")
-async def link_stock_type(request: Request):
+async def link_stock_type(type_name: Annotated[str, Form()],
+                          barcode: Annotated[int, Form()]):
     """Link a shop barcode to a stock type."""
-    type_name = request.query_params['type_name']
-    if type_name == "New stock type":
-        type_name = request.query_params['new_stock_type']
-    barcode = request.query_params['barcode']
+    # type_name = request.query_params['type_name']
+    # barcode = request.query_params['barcode']
     r = stock_types_data().update_one({'barcode': barcode},
-                                      {'$set': {'type': type_name}})
+                                      {'$set': {'name': type_name}},
+                                      upsert=True)
     return {'linked': "inventory item",
             'result': str(r),
             'barcode': barcode,
@@ -915,14 +929,16 @@ async def details(item):
     """Return the details of an item."""
     item = lookup(item)
     loc = full_location(item)
-    return {'kind': item['kind'],
-            'types': hierarchical_type(item),
-            'name': item.get('name', ""),
-            'barcode': item['barcode'],
-            'description': item.get('description'),
-            'nest': loc,
-            'location': location_string(loc),
-            'details': tidy_dictionary(item)}
+    result = {'kind': item['kind'],
+              'name': item.get('name', ""),
+              'barcode': item['barcode'],
+              'description': item.get('description'),
+              'nest': loc,
+              'location': location_string(loc),
+              'details': tidy_dictionary(item)}
+    if 'type' in item:
+        result['types'] = hierarchical_type(item)
+    return result
 
 def type_attribute(typename, attr, all_types=None, default=None):
     """Return an attribute of a type."""

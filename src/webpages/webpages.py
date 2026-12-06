@@ -162,7 +162,10 @@ def home_page():
                           for site in get_json("/sites")['sites']]]],
               T.div[T.h2["Top-level types"],
                     T.ul[[T.li[T.span(class_="type")[T.a(href=tlt)[tlt.title()]]]
-                          for tlt in get_json("/top-level-types")['types']]]]])
+                          for tlt in get_json("/top-level-types")['types']]]],
+              T.div[T.h2["Stock types"],
+                    T.ul[[T.li[T.span(class_="type")[T.a(href=tlt)[tlt.title()]]]
+                          for tlt in get_json("/stock-types")['types']]]]])
 
 @app.route("/move", methods=['post'])
 def move():
@@ -426,6 +429,22 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True)
                      T.td[T.input(type='text', name='new_stock_type', value="")]]],
         T.button(type='submit')["Link stock type"]]]
 
+@app.route("/link_stock_type", methods=['post'])
+def link_stock_type():
+    """Receiver for stock type linking."""
+    barcode = request.form.get("barcode")
+    type_name = request.form.get("type_name")
+    new_stock_type = request.form.get("new_stock_type")
+    stock_type = new_stock_type if type_name == "New stock type" else type_name
+    result = post_form("/link_stock_type",
+                       params={'barcode': barcode,
+                               'type_name': stock_type})
+    return titled_page(
+        "Stock type link confirmation",
+        [T.p["Barcode ", str(barcode), " is now linked to stock type ", stock_type, "."],
+         T.h2["Returned value"],
+         T.pre[str(result)]])
+
 @app.route("/item/<item>/new/<hint>")
 def create_something_page(item, hint):
     numeric = re.match("^[0-9]+$", item)
@@ -687,7 +706,7 @@ def item_home(item=None):
         return stock(item)
     details = get_json(f"/details/{item}")
     equipment_class = get_attribute(item, 'equipment class', default=None)
-    types = details['types']
+    types = details.get('types')
     item_name = res['name']
     item_type = res['type']
     barcode = details['details']['barcode']
@@ -721,8 +740,9 @@ def item_home(item=None):
                           T.table[[T.tr[T.td(class_="stock_item")[T.a(href=f"/stock/{dweller['name']}")[dweller['name']]],
                                         T.td[str(dweller['quantity'])]]
                                 for dweller in stock_contents]]])
-    panels.append(wrap_box(T.div[T.h2["Types"],
-                                 T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{t}")[t]]] for t in types]]],
+    if types:
+        panels.append(wrap_box(T.div[T.h2["Types"],
+                                     T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{t}")[t]]] for t in types]]],
                                T.img(src=f"/barcode/{barcode}")))
     add_details_panels(panels, item_name, res['kind'])
     page.append(wrap_box(*panels))

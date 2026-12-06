@@ -352,7 +352,7 @@ def provenance_value(descr, provenance):
     return ([" (defined in ", T.a(href=f"/type/{prov}")[prov], ")"]
             if ((prov := provenance.get(name)) and prov != 'item')
             else None)
-    
+
 def extra_form_fields(fieldnames, values_dict, provenance=None):
     """Return a table of form fields for setting details of an item.
     See `extra_display_fields` for details of what can be in a descriptor."""
@@ -664,7 +664,7 @@ def add_stock_table(page, item, levels=None):
                 T.input(type='submit', name='action', value='-'),
                 T.input(type='submit', name='action', value='='),
                 T.input(type='submit', name='action', value='+'),
-                T.input(type='submit', name='action', value='£') if selling_on_price else None,
+                T.input(type='submit', name='action', value=f'£{selling_on_price}') if selling_on_price else None,
                 T.input(type='hidden', name='referring_page', value=request.url),
                 T.input(type='hidden', name='stock_item', value=item),
                 T.input(type='hidden', name='location', value=location),
@@ -699,7 +699,7 @@ def add_details_panels(page, item_name, kind='inventory'):
                                   order=['display', 'edit'],
                                   buttons_side='top',
                                   initial='display')])
-    
+
 def add_supplies_details(page, supplies):
     page.append(T.div(class_='supplies')[
         T.div(class_='supplies')[

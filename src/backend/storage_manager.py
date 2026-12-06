@@ -318,6 +318,7 @@ def lookup(name_or_barcode):
         return {'kind': 'new_inventory' if is_inv else ('new_member_property' if is_memprop else 'new_stock'),
                 'barcode': int(barcode)}
     if (item := inventory_data().find_one({'name': name_or_barcode})):
+        print("looked up name in inventory and got", item)
         return mark_kind(item, 'inventory')
     if (item := stock_data().find_one({'name': name_or_barcode})):
         return mark_kind(item, 'stock')
@@ -855,7 +856,8 @@ async def update_stock(action: Annotated[str, Form()],
                  referring_page: Annotated[str, Form()],
                  ):
     """Update the records of a stock type stored in a location."""
-    delta = delta * (-1 if action[0] == '-' else 1)
+    selling = action.startswith("£")
+    delta = delta * (-1 if (action[0] == '-' or selling) else 1)
     location = lookup(location)['barcode']
     data = stock_data()
     if action == '=':
@@ -866,6 +868,10 @@ async def update_stock(action: Annotated[str, Form()],
         data.update_one({'name': stock_item,
                          'location': location},
                         {'$inc': {'quantity': delta}})
+    if selling:
+        # TODO: possibly transfer item to user's ownership
+        # TODO: possibly debit user's account on whiteboard 2.0
+        pass
     return {'update_stock_result': f"updated {stock_item} locations.{location}"}
 
 @storage_manager.get("/what/{pattern}")
@@ -935,7 +941,9 @@ async def by_type(type_name):
 @storage_manager.get("/details/{item}")
 async def details(item):
     """Return the details of an item."""
+    print("getting details of", item)
     item = lookup(item)
+    print("got details:", item)
     loc = full_location(item)
     result = {'kind': item['kind'],
               'name': item.get('name', ""),

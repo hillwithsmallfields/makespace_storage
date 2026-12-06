@@ -75,8 +75,8 @@ def quick_form(current_item=None,
                     T.label(for_="item")["Name or barcode"],
                     T.input(type="text", name="item", id="item_to_find", autofocus=True),
                     T.button(type='submit')["Find item"]]]],
-        None if ((not logged_in()) or (not item_page)) else T.div(class_='mover')[
-            T.form(action="/move", method='post')[
+            (T.div(class_='mover')[
+                T.form(action="/move", method='post')[
                 T.fieldset[
                     T.legend["Item mover"],
                     T.label(for_="destination")["Destination"
@@ -86,9 +86,15 @@ def quick_form(current_item=None,
                     T.input(type="hidden", name="current_item", value=current_item or ""),
                     T.input(type="hidden", name="default_destination", value=previous_destination or ""),
                     T.input(type="text", name="destination", id="destination"),
-                    T.button(type='submit')["Move item"]]]]]
+                    T.button(type='submit')["Move item"]]]]
+             if (logged_in()
+                 and item_page
+                 and current_item
+                 and ((not get_json(f"/attribute/{current_item}/fixed")['fixed'])
+                      or web_auth.current_user()['level'] == 'admin'))
+             else None)]
 
-def header(header_params):
+def header(**header_params):
     """Return the structure for our standard page header."""
     return [quick_form(**header_params)]
 
@@ -103,7 +109,7 @@ def footer():
 
 def titled_page(title, page, script="", body_params=None, header_params=None):
     """Add a title to an expressionive page body, convert it to text, and return that."""
-    return str(exprpages.page_text(T.body(**(body_params or {}))[header(header_params or {}),
+    return str(exprpages.page_text(T.body(**(body_params or {}))[header(**(header_params or {})),
                                                                  page,
                                                                  footer()],
                                    title=title,
@@ -175,12 +181,13 @@ def move():
     post_form("/move", params={'item': current_item, 'location': destination, 'quantity': 1})
     return titled_page(
         "Move confirmation",
-        T.div(class_='move_confirmation')[
+        [top_heading(f"Moved {current_item} to {destination}"),
+         T.div(class_='move_confirmation')[
             top_heading("Move confirmation"),
             T.p[T.a(href=f"/item/{current_item}")[current_item],
                 " is now at ",
                 T.a(href=f"/item/{destination}")[destination],
-                "."]])
+                "."]]])
 
 @app.route("/barcode/<number>")
 def barcode(number):
@@ -313,7 +320,7 @@ def edit_date(descr, value, item_dict):
     # I'd like to either put a date picker, or a checker, here.
     return T.input(type='text',
                    name=(name := just_name(descr)),
-                   value=item_dict.get(name, ""))
+                   value=item_dict.get(name, "") or datetime.date.today().isoformat())
 
 NAME_DISPLAY_HANDLERS = {
     'supplies': supplies_value,
@@ -441,7 +448,8 @@ def link_stock_type():
                                'type_name': stock_type})
     return titled_page(
         "Stock type link confirmation",
-        [T.p["Barcode ", str(barcode), " is now linked to stock type ", stock_type, "."],
+        [top_heading(f"Barcode {barcode} linked to stock type {stock_type}"),
+         T.p["Barcode ", str(barcode), " is now linked to stock type ", stock_type, "."],
          T.h2["Returned value"],
          T.pre[str(result)]])
 
@@ -478,16 +486,21 @@ def create_something_page(item, hint):
 
 @app.route("/new_type", methods=['post'])
 def new_type():
-    name = request.form.get('name')
-    item_type = request.form.get('item_type')
-    j = post_form("/new_type", params={'name': name, 'item_type': item_type})
-    return titled_page("Creating type", T.p["Creating type with result ", str(j)])
+    params = dict(request.form.items())
+    # if True:
+    #     return titled_page("debug", T.ul[[T.li[k, "=", v] for k, v in params.items()]])
+    j = post_form("/new_type", params=params)
+    return titled_page("Creating type",
+                       [top_heading("Created type " + params['type_name']),
+                        T.p["Creating type with result ", str(j)]])
 
 @app.route("/new_stock", methods=['post'])
 def new_stock():
     # TODO: add whatever fields are present
     j = post_form("/new_stock")
-    return titled_page("Creating stock", T.p["Creating stock with result ", str(j)])
+    return titled_page("Creating stock",
+                       [top_heading("Created a stock type"),
+                        T.p["Creating stock with result ", str(j)]])
 
 @app.route("/new_inventory", methods=['post'])
 def new_inventory():
@@ -496,13 +509,17 @@ def new_inventory():
     barcode = request.form.get('barcode')
     # TODO: add whatever fields are present
     j = post_form("/new_inventory", params={'item_name': item_name, 'item_type': item_type, 'barcode': barcode})
-    return titled_page("Creating inventory", T.p["Creating inventory with result ", str(j)])
+    return titled_page("Creating inventory",
+                       [top_heading("Creating inventory"),
+                        T.p["Creating inventory with result ", str(j)]])
 
 @app.route("/new_member_property", methods=['post'])
 def new_member_property():
     # TODO: add whatever fields are present
-    j = post_form("/new_member_property", params={'barcode': request.form('barcode')})
-    return titled_page("Creating inventory", T.p["Creating member property with result ", str(j)])
+    j = post_form("/new_member_property", params={'barcode': request.form.get('barcode')})
+    return titled_page("Created member property record",
+                       [top_heading("Created member property record"),
+                        T.p["Creating member property with result ", str(j)]])
 
 def get_subtypes(ty):
     return [st for st in get_json(f"/subtypes/{ty}") if st != ty]
@@ -543,21 +560,23 @@ def search_results_or_create(item, item_fetch_result):
     page.append([T.p["If none of those is what you meant, you can now ",
                      T.a(href=item_fetch_result['links']['new'].replace(API, WEB))[f"create {item}"],
                      "."]])
-
     return titled_page(f"Item {item} not found", page)
 
 @app.route("/find")
 def find():
     """Find where an item is stored."""
-    res = get_json(f"/where/{request.args.get("name")}")
+    name = request.args.get("name")
+    res = get_json(f"/where/{name}")
     return titled_page("Search result",
-                       T.p[res['item']['name'], " is ", res['location']])
+                       [top_heading(f"Search results for {name}"),
+                        T.p[res['item']['name'], " is ", res['location']]])
 
 @app.route("/describe")
 def describe():
     """Describe an item."""
     return titled_page("Description",
-                       T.p["Description will go here"])
+                       [top_heading("Placeholder for a description page"),
+                        T.p["Description will go here"]])
 
 @app.route("/update_inventory_item", methods=['post'])
 def update():
@@ -593,13 +612,15 @@ def update_stock():
 def store():
     """Indicate where an item is stored."""
     return titled_page("Storage confirmation",
-                       T.p["Storage confirmation will go here"])
+                       [top_heading("Storage confirmation"),
+                        T.p["Storage confirmation will go here"]])
 
 @app.route("/consume")
 def consume():
     """Indicate that a stock item has been used up."""
     return titled_page("Item consumed",
-                       T.p["Consumption record will go here"])
+                       [top_heading("Item consumed"),
+                        T.p["Consumption record will go here"]])
 
 def location_text(location):
     """Return text to display a location."""
@@ -664,7 +685,8 @@ def type_details(typename):
     add_related_types(typename, page)
     page.append([T.h2[f'Items of type "{typename}"'],
                  list_for_type(typename)])
-    return titled_page(f"Type details for {typename}", T.div[page])
+    title = f"Type details for {typename}"
+    return titled_page(title, T.div(class_="types_page")[page])
 
 @app.route("/stock/<stocktype>")
 def stock(stocktype):
@@ -761,13 +783,14 @@ def list_for_type(typename):
 @app.route("/<typename>/list")
 def type_list(typename):
     return titled_page("Type list",
-                       T.div[T.p["List of " + typename],
+                       T.div[top_heading("List of " + typename),
                              list_for_type(typename)])
 
 @app.route("/<item>/details")
 def details(item):
     return titled_page("Details",
-                       T.div["details of ", item, " will go here."])
+                       [top_heading("Details"),
+                        T.div["details of ", item, " will go here."]])
 
 if __name__ == "__main__":
     app.run(debug=True)

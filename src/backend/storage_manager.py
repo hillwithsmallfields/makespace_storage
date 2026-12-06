@@ -696,7 +696,11 @@ async def new_inventory(
 
 @storage_manager.post("/new_member_property")
 async def new_member_property(request: Request):
-    fields = dict(request.query_params.items())
+    fields = dict(await request.form())
+    print("new_member_property fields are:")
+    for k, v in fields.items():
+        print("    ", k, v)
+    print("----")
     barcode = str(fields['barcode'])
     matched = MEMBER_ITEMS_BARCODE_REGEXP.match(barcode)
     fields['membership_number'] = int(matched.group(1))
@@ -721,11 +725,19 @@ async def new_stock(request: Request):
 @storage_manager.post("/new_type")
 async def new_type(request: Request):
     # TODO: complete this
-    for k, v in request.query_params.items():
-        print("  got param", k, v)
-    type_name = request.query_params['type_name']
-    print("in new_type_item post with name", item_name)
+    form = await request.form()
+    print("new type form params")
+    for k, v in form.items():
+        print("    got param", k, v)
+    print("----")
+    type_name = form['type_name']
+    print("in new_type_item post with name", type_name)
+    r = types_data().update_one({'name': type_name},
+                                {'$set': {'parent': form['parent_type'],
+                                          'name': type_name}},
+                                upsert=True)
     return {'created': "type",
+            'result': str(r),
             'type': type_name}
 
 @storage_manager.post("/link_stock_type")

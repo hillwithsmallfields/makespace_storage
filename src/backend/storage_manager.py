@@ -888,7 +888,7 @@ def subtypes_set(top):
     while True:
         how_many = len(result)
         for name, type_details in all_types.items():
-            if type_details['parent'] in result:
+            if 'parent' in type_details and type_details['parent'] in result:
                 result.add(type_details['name'])
         if len(result) == how_many:
             break
@@ -933,7 +933,7 @@ def type_attribute(typename, attr, all_types=None, default=None):
             return default
         if (value := all_types[typename].get(attr)):
             return value
-        if not (typename := all_types[typename]['parent']):
+        if not (typename := all_types[typename].get('parent')):
             return default
 
 def item_attribute(item, attr, local_only=None):

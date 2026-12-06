@@ -64,7 +64,8 @@ def top_heading(text, **kwargs):
                           text]
 
 def quick_form(current_item=None,
-               previous_destination=None):
+               previous_destination=None,
+               item_page=False):
     return T.div(class_='quick_form')[
         login_status(),
         T.div(class_='finder')[
@@ -74,7 +75,7 @@ def quick_form(current_item=None,
                     T.label(for_="item")["Name or barcode"],
                     T.input(type="text", name="item", id="item_to_find", autofocus=True),
                     T.button(type='submit')["Find item"]]]],
-        None if not logged_in() else T.div(class_='mover')[
+        None if ((not logged_in()) and (not item_page)) else T.div(class_='mover')[
             T.form(action="/move", method='post')[
                 T.fieldset[
                     T.legend["Item mover"],
@@ -727,7 +728,7 @@ def item_home(item=None):
     page.append(wrap_box(*panels))
     return titled_page(title, page,
                        body_params={'onload': "main_page_setup();"},
-                       header_params={'current_item': item_name})
+                       header_params={'current_item': item_name, 'item_page': True})
 
 def list_for_type(typename):
     """Return the expressionive structure listing the things of the given typename."""

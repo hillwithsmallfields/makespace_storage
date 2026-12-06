@@ -647,6 +647,7 @@ def location_text(location):
 
 def add_stock_table(page, item, levels=None):
     editable = logged_in()
+    selling_on_price = get_json(f"/attribute/{item}/selling_on_price")['selling_on_price']
     page.append(T.table[
         T.tr[T.th["Location"], T.th["Quantity"], T.th["Adjust by"] if editable else None],
         [[T.tr[
@@ -658,11 +659,12 @@ def add_stock_table(page, item, levels=None):
                 T.input(type='submit', name='action', value='-'),
                 T.input(type='submit', name='action', value='='),
                 T.input(type='submit', name='action', value='+'),
+                T.input(type='submit', name='action', value='£') if selling_on_price else None,
                 T.input(type='hidden', name='referring_page', value=request.url),
                 T.input(type='hidden', name='stock_item', value=item),
                 T.input(type='hidden', name='location', value=location),
                 T.input(type='hidden', name='existing', value=str(count)),
-            ]]]
+            ]], T.span(class_='price')[str(selling_on_price)] if selling_on_price else None]
           for location, count in (levels or get_json(f"/levels/{item}"))['levels'].items()]]])
 
 def add_details_panels(page, item_name, kind='inventory'):

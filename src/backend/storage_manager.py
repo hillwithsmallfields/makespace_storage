@@ -87,6 +87,7 @@ INVENTORY_FIELDS = [
     ["type", "*The type of the item", 'type'],
     ["Supplies", "*Semicolon-separated list of stock type names of supplies.", 'supplies'],
     ["Picture", "*The URL of an image to display inline."],
+    ["equipment class", "*The training class of the equipment: green=none, orange=optional, red=required"],
     ["Description", "A short free-text description of the item."],
     ["Manufacturer", "The name of the manufacturer"],
     ["Manufacturer_URL", "This should be the home page of the manufacturer."],
@@ -711,27 +712,23 @@ async def new_member_property(request: Request):
     return {'created': "member property item",
             'result': str(r)}
 
-@storage_manager.post("/new_stock")
-async def new_stock(request: Request):
-    """Add a new stock item."""
-    item_name = request.query_params['item_name']
-    item_type = request.query_params['item_type']
-    print("in new_stock_item post with name", item_name, "and item type", item_type)
-    # TODO: add the item to the database
-    return {'created': "inventory item",
-            'item_name': item_name,
-            'item_type': item_type}
+# @storage_manager.post("/new_stock")
+# async def new_stock(request: Request):
+#     """Add a new stock item."""
+#     form = await request.form()
+#     item_name = form['item_name']
+#     item_type = form['item_type']
+#     print("in new_stock_item post with name", item_name, "and item type", item_type)
+#     # TODO: add the item to the database
+#     return {'created': "inventory item",
+#             'item_name': item_name,
+#             'item_type': item_type}
 
 @storage_manager.post("/new_type")
 async def new_type(request: Request):
-    # TODO: complete this
+    """Add a new type (for inventory items)."""
     form = await request.form()
-    print("new type form params")
-    for k, v in form.items():
-        print("    got param", k, v)
-    print("----")
     type_name = form['type_name']
-    print("in new_type_item post with name", type_name)
     r = types_data().update_one({'name': type_name},
                                 {'$set': {'parent': form['parent_type'],
                                           'name': type_name}},
@@ -744,8 +741,6 @@ async def new_type(request: Request):
 async def link_stock_type(type_name: Annotated[str, Form()],
                           barcode: Annotated[int, Form()]):
     """Link a shop barcode to a stock type."""
-    # type_name = request.query_params['type_name']
-    # barcode = request.query_params['barcode']
     r = stock_types_data().update_one({'barcode': barcode},
                                       {'$set': {'name': type_name}},
                                       upsert=True)
@@ -964,6 +959,18 @@ def type_attribute(typename, attr, all_types=None, default=None):
         if not (typename := all_types[typename].get('parent')):
             return default
 
+def attribute_provenance_type(typename, attr, all_types=None, default=None):
+    """Return the provenance type of an attribute of a type."""
+    if all_types is None:
+        all_types = by_name(types_data())
+    while True:
+        if typename not in all_types:
+            return default
+        if (value := all_types[typename].get(attr)):
+            return typename
+        if not (typename := all_types[typename].get('parent')):
+            return default
+
 def item_attribute(item, attr, local_only=None):
     """Return an attribute of an item.
     This may be defined by the item itself, or in its type hierarchy.
@@ -982,10 +989,34 @@ def item_attribute(item, attr, local_only=None):
         log.debug("Key %s not present in %s", key, item_dict)
     return None
 
+def item_provenance(item, attr, local_only=None):
+    """Return the provenance of an attribute of an item.
+    This indicates whether the attribute is defined by the item
+    itself, or in its type hierarchy.  The item may be specified by
+    name or by barcode."""
+    item_dict = lookup(item)
+    if attr in item_dict and item_dict[attr]:
+        return 'item'
+    if local_only:
+        return None
+    all_types = by_name(types_data())
+    key = 'name' if item_dict['kind'] == 'type' else 'type'
+    try:
+        if item_dict[key] in all_types:
+            return attribute_provenance_type(item_dict[key], attr, all_types=all_types)
+    except KeyError:
+        log.debug("Key %s not present in %s", key, item_dict)
+    return None
+
 @storage_manager.get("/attribute/{item}/{attr}")
 async def attribute(item, attr):
     """FastAPI wrapper for `item_attribute`."""
     return {attr: item_attribute(item, attr)}
+
+@storage_manager.get("/provenance/{item}/{attr}")
+async def provenance(item, attr):
+    """FastAPI wrapper for `item_provenance`."""
+    return {attr: item_provenance(item, attr)}
 
 @storage_manager.get("/attributes/{item}/{attrs}")
 async def attributes(item, attrs):
@@ -993,6 +1024,13 @@ async def attributes(item, attrs):
     return {attr: value
             for attr in attrs.split(';')
             if ((value := item_attribute(item, attr)) is not None)}
+
+@storage_manager.get("/attributes_provenance/{item}/{attrs}")
+async def attributes_provenance(item, attrs):
+    """FastAPI wrapper for `item_provenances`."""
+    return {attr: value
+            for attr in attrs.split(';')
+            if ((value := item_provenance(item, attr)) is not None)}
 
 @storage_manager.post("/update_inventory_item")
 async def update_item(payload: dict[str, Any] = Body(...)):

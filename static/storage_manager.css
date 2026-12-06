@@ -4,6 +4,16 @@
     position: Absolute;
     top: 0px;
     right: 0px;
+    padding: 1em;
+    background-color: white;
+    border-width: 1;
+    border-style: solid;
+    border-color: green;
+    border-radius: 1em;
+}
+
+.boxed {
+    border-width: 1;
 }
 
 .red_equipment{
@@ -138,9 +148,22 @@ td.attr_table_value {
     font-weight: normal;
 }
 
-div.login_status {
+div.login_status_in {
     font-size: smaller;
     text-align: right;
+}
+
+div.login_status_out {
+    font-size: smaller;
+    text-align: right;
+}
+
+div.logged_in {
+    background: #98FB98;
+}
+
+div.logged_out {
+    background: #ff8c00;
 }
 
 </style>

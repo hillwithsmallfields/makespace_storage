@@ -660,10 +660,15 @@ async def new_inventory(
     for k, v in form.items():
         print("    ", k, v)
     print("end of form")
+    print("setting attributes:")
+    setter = filter_empties(convert_dict_entries(form))
+    for k, v in setter.items():
+        print("    ", k, v)
+    print("end of attributes:")
 
     try:
-        r = inventory_data().update_one({'barcode': form['barcode']},
-                                        {'$set': filter_empties(convert_dict_entries(form))},
+        r = inventory_data().update_one({'barcode': int(form['barcode'])},
+                                        {'$set': setter},
                                         upsert=True)
     except pymongo.DuplicateKeyError as e:
         r = {'error': 'DuplicateKeyError', 'details': e}

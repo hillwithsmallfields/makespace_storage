@@ -44,12 +44,12 @@ def login_status():
     """Say who is logged in, with a link to log in or out."""
     user = web_auth.current_user()
     if user is None:
-        return T.div(class_='login_status')[
+        return T.div(class_='login_status logged_out')[
             "Not logged in: you can look things up, but to make changes you must ",
             T.a(href="/login?next=" + requests.utils.quote(request.full_path.rstrip('?'), safe=''))["log in"],
             "."]
     membership = user.get('membership_number')
-    return T.div(class_='login_status')[
+    return T.div(class_='login_status logged_in')[
         "Logged in as ", T.span(class_='username')[user.get('name') or user['username']],
         f" ({user.get('level') or 'no storage access'}",
         f", membership number {membership})" if membership else ")",
@@ -60,6 +60,7 @@ def logged_in():
 
 def top_heading(text, **kwargs):
     return T.h1(**kwargs)[T.a(href="https://web.makespace.org/")[T.img(height="25", src="https://makespace.github.io/Branding/assets/Logos/makespace_logo.svg")],
+                          T.span(class_='boxed')[T.a(href="/")[T.img(height="25", src="https://makespace.github.io/Branding/assets/Logos/makespace_logo.svg")]],
                           text]
 
 def quick_form(current_item=None,
@@ -696,7 +697,7 @@ def item_home(item=None):
     summary = [item_name, " is a ", res['kind'], " item ", summarise_location(location)]
     if equipment_class:
         summary.append([" and is ",
-                        T.span(class_=equipment_class)[get_attribute(item, 'equipment phrase', default='of unknown type')]])
+                        T.span(class_=equipment_class)[equipment_class, " equipment"]])
     summary.append(".")
     page = [T.div[top_heading("Inventory item: " + title,
                               class_=f"{equipment_class}_equipment" or "other"),

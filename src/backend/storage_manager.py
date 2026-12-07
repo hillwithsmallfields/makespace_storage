@@ -105,6 +105,11 @@ INVENTORY_FIELDS = [
     ["Grid_location", "The metre square coordinates as letters (across) and numbers (away)."],
 ]
 
+TYPES_FIELDS = [
+    ["name", "*The name of the type."],
+    ["parent", "*The name of the parent type."],
+]
+
 MEMBER_PROPERTY_FIELDS = [
     ["Arrival_date", "The date you brought the item into the space.", 'date'],
     ["location", "*The location of the item.", 'location'],
@@ -647,6 +652,7 @@ async def top_level_types():
 @storage_manager.get("/suggested_fields")
 async def suggested_fields():
     return {'inventory': INVENTORY_FIELDS,
+            'types': TYPES_FIELDS,
             'member_property': MEMBER_PROPERTY_FIELDS,
             'stock': STOCK_FIELDS,
             'stocktype': STOCKTYPE_FIELDS}
@@ -1029,10 +1035,16 @@ async def provenance(item, attr):
 
 @storage_manager.get("/attributes/{item}/{attrs}")
 async def attributes(item, attrs):
-    """FastAPI wrapper for `item_attributes`."""
+    """Return selected attributes of this item, if given a selection."""
     return {attr: value
             for attr in attrs.split(';')
             if ((value := item_attribute(item, attr)) is not None)}
+
+@storage_manager.get("/attributes_defined_by_type/{typename}")
+def attributes_defined_by_type(typename):
+    definitions = tidy_dictionary(types_data().find_one({'name': typename}))
+    print(typename, "defines", definitions, "of type", type(definitions))
+    return definitions
 
 @storage_manager.get("/attributes_provenance/{item}/{attrs}")
 async def attributes_provenance(item, attrs):

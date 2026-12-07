@@ -4,7 +4,6 @@
 
 import datetime
 from io import BytesIO
-import json
 import os
 import re
 import requests
@@ -32,7 +31,7 @@ app = Flask("storage")
 # Login via Keycloak; anonymous visitors can look but not change anything.
 web_auth.init_app(app, WEB)
 
-NETWORK_TIMEOUT = None;
+NETWORK_TIMEOUT = None
 
 FIELDS_REFERENCE = "https://github.com/hillwithsmallfields/makespace_storage/blob/trunk/doc/fields.md"
 
@@ -278,6 +277,9 @@ def date_value(descr, value, item_dict):
     # For now, it's the same result as not having a display handler,
     return T.a(href=item_dict.get(just_name(descr)+"_URL"))[value]
 
+def equipment_class_value(descr, value, item_dict):
+    return T.span(class_=f"{value}_equipment")[value]
+
 def edit_supplies(descr, value, item_dict):
     # For now, it's the same result as not having an edit handler, but
     # I'd like it to put in multiple <select>s plus a way of adding
@@ -322,11 +324,22 @@ def edit_date(descr, value, item_dict):
                    name=(name := just_name(descr)),
                    value=item_dict.get(name, "") or datetime.date.today().isoformat())
 
+def edit_equipment_class(descr, value, item_dict):
+    # For now, it's the same result as not having an edit handler, but
+    # I'd like to either put a select here
+    return T.select(name=just_name(descr))[
+        [[T.option(value=opt,
+                   **({'selected': 'true'}
+                      if value==opt
+                      else {}))[opt]
+          for opt in ["green", "orange", "red"]]]]
+
 NAME_DISPLAY_HANDLERS = {
     'supplies': supplies_value,
     'location': location_value,
     'type': type_value,
     'date': date_value,
+    'equipment_class': equipment_class_value,
 }
 
 EDIT_HANDLERS = {
@@ -334,6 +347,7 @@ EDIT_HANDLERS = {
     'location': edit_location,
     'type': edit_type,
     'date': edit_date,
+    'equipment_class': edit_equipment_class,
 }
 
 def linked_value(descr, value, item_dict):
@@ -410,7 +424,7 @@ def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
                                   provenance=(get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}")
                                               if item_name
                                               else {}))],
-        T.button(type='submit')["Create inventory item"]]]
+        T.button(type='submit')["Update inventory item" if get_existing else "Create inventory item"]]]
 
 def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     extra_fields = get_json("/suggested_fields")['member_property']
@@ -423,7 +437,7 @@ def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=Tr
                                   (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
                            if get_existing
                            else {}))],
-        T.button(type='submit')["Create member property item"]]]
+        T.button(type='submit')["Update member property item" if get_existing else "Create member property item"]]]
 
 def stock_type_create_or_edit_form(item_name="", get_existing=True):
     extra_fields = get_json("/suggested_fields")['stock']
@@ -434,16 +448,30 @@ def stock_type_create_or_edit_form(item_name="", get_existing=True):
                                   (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
                            if get_existing
                            else {}))],
-        T.button(type='submit')["Create stock item type"]]]
+        T.button(type='submit')["Update stock item type" if get_existing else "Create stock item type"]]]
 
-def inventory_type_create_or_edit_form(item_name, get_existing=True):
+def inventory_type_display_table(attributes_defined):
+    return T.table[[[T.tr[T.td(class_='attr_table_label')[k], T.td[v]]]
+                    for k, v in attributes_defined.items()]]
+
+def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=None):
+    original_existing = existing
+    if existing is None:
+        if get_existing:
+            extra_fields = get_json("/suggested_fields")['types']
+            existing = get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
+        else:
+            existing = {}
     return T.div[
         T.form(action="/new_type", method='post')[
             T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='type_name')["Type name"]],
                          T.td[T.input(type='text', name='type_name', id='type_name', value=item_name)]],
                     T.tr[T.td(class_='attr_table_label')[T.label(for_='parent_type')["Parent type:"]],
-                         T.td[T.select(name='parent_type', id='parent_type')[type_selector()]]]],
-        T.button(type='submit')["Create type"]]]
+                         T.td[T.select(name='parent_type', id='parent_type')[type_selector()]]],
+                    (extra_form_fields(sorted(existing.keys()), existing)
+                     if get_existing or existing
+                     else None)],
+        T.button(type='submit')["Update type" if get_existing or existing else "Create type"]]]
 
 def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True):
     return T.div[
@@ -472,7 +500,9 @@ def link_stock_type():
     return titled_page(
         "Stock type link confirmation",
         [top_heading(f"Barcode {barcode} linked to stock type {stock_type}"),
-         T.p["Barcode ", str(barcode), " is now linked to stock type ", stock_type, "."],
+         T.p["Barcode ", str(barcode),
+             " is now linked to stock type ",
+             T.a(href=f"/stock/{stock_type}")[stock_type], "."],
          T.h2["Returned value"],
          T.pre[str(result)]])
 
@@ -505,7 +535,8 @@ def create_something_page(item, hint):
                                        'stockcode': "Link barcode to stock type"},
                                order=['inventory', 'member_property', 'type', 'stocktype', 'stockcode'],
                                buttons_side='top',
-                               initial=hint or 'inventory')])
+                               initial=hint or 'inventory')],
+        body_params={'onload': f"select_version('creator_switcher', {hint or 'inventory'});"})
 
 @app.route("/new_type", methods=['post'])
 def new_type():
@@ -651,6 +682,7 @@ def location_text(location):
                                       T.span(class_='full_location')[full]]]
 
 def add_stock_table(page, item, levels=None):
+    """Add to a page a table describing the stock held in this location."""
     editable = logged_in()
     selling_on_price = get_json(f"/attribute/{item}/selling_on_price")['selling_on_price']
     page.append(T.table[
@@ -673,6 +705,7 @@ def add_stock_table(page, item, levels=None):
           for location, count in (levels or get_json(f"/levels/{item}"))['levels'].items()]]])
 
 def add_details_panels(page, item_name, kind='inventory'):
+    """Add to an item's page a switchable panel set for displaying or editing details of that item."""
     extra_fields = get_json("/suggested_fields")[kind]
     extra_fields_query = fields_query(extra_fields)
     extra_values = get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
@@ -688,9 +721,11 @@ def add_details_panels(page, item_name, kind='inventory'):
                  switchable_panel(switcher_id='display_or_edit_switcher',
                                   panels={
                                       'display': display_fields,
-                                      'edit': T.form(action=f"/update_inventory_item", method='post')[
+                                      # TODO: can I integrate the following with inventory_create_or_edit_form?
+                                      'edit': T.form(action=f"/update_{kind}_item", method='post')[
                                           T.table[extra_form_fields(extra_fields, extra_values, provenance=provenance)],
                                           T.input(type='hidden', name='item_name', value=item_name),
+                                          T.input(type='hidden', name='kind', value=kind),
                                           T.input(type='hidden', name='referring_page', value=request.url),
                                           T.input(type='submit', value="Update", method='post')
                                       ]},
@@ -701,6 +736,7 @@ def add_details_panels(page, item_name, kind='inventory'):
                                   initial='display')])
 
 def add_supplies_details(page, supplies):
+    """Add to a page details of the supplies used by this item."""
     page.append(T.div(class_='supplies')[
         T.div(class_='supplies')[
             T.h2["Supplies"],
@@ -709,12 +745,32 @@ def add_supplies_details(page, supplies):
 
 @app.route("/type/<typename>")
 def type_details(typename):
-    page = [top_heading(f'Details of type "{typename}"')]
+    title = f'Details of type "{typename}"'
+    page = [top_heading(title)]
+    if (attributes_defined := get_json(f"/attributes_defined_by_type/{typename}")):
+        display_fields = inventory_type_display_table(attributes_defined)
+        if not logged_in():
+            page.append(display_fields)
+        else:
+            page.append(switchable_panel(
+                switcher_id='display_or_edit_types_switcher',
+                panels={
+                    'display': display_fields,
+                    'edit': inventory_type_create_or_edit_form(typename,
+                                                               get_existing=False,
+                                                               existing=attributes_defined)
+                },
+                labels={'display': "Display", 'edit': "Edit"},
+                order=['display', 'edit'],
+                buttons_side='top',
+                initial='display'))
+    # TODO: add supplies for this type
     add_related_types(typename, page)
     page.append([T.h2[f'Items of type "{typename}"'],
                  list_for_type(typename)])
-    title = f"Type details for {typename}"
-    return titled_page(title, T.div(class_="types_page")[page])
+    return titled_page(title,
+                       T.div(class_="types_page")[page],
+                       body_params={'onload': "select_version('display_or_edit_types_switcher', 'display');"})
 
 @app.route("/stock/<stocktype>")
 def stock(stocktype):

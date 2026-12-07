@@ -43,6 +43,12 @@ The preposition to use to say that this is the container for
 something.  For example, for a box or a room, it will be `in` but for
 a shelf it will be `on`.
 
+## equipment_class
+
+The Makespace equipment class for this item: green (general use);
+orange (use if familiar); red (only use if trained and approved by
+Makespace).
+
 ## Manufacturer
 
 The name of the manufacturer.

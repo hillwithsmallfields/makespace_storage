@@ -87,7 +87,7 @@ INVENTORY_FIELDS = [
     ["type", "*The type of the item", 'type'],
     ["Supplies", "*Semicolon-separated list of stock type names of supplies.", 'supplies'],
     ["Picture", "*The URL of an image to display inline."],
-    ["equipment class", "*The training class of the equipment: green=none, orange=optional, red=required"],
+    ["equipment class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
     ["Description", "A short free-text description of the item."],
     ["Manufacturer", "The name of the manufacturer"],
     ["Manufacturer_URL", "This should be the home page of the manufacturer."],
@@ -97,8 +97,8 @@ INVENTORY_FIELDS = [
     ["Supplier_URL", "The supplier's home page."],
     ["Supplier_page", "The title for the page for this equipment at the company we bought it from."],
     ["Supplier_page_URL", "The supplier's page for this type of equipment."],
-    ["Date_acquired", "The date we acquired this equipment, as an ISOdate."],
-    ["Date_disposed", "The date we got rid of this equipment, as an ISOdate.  We may exclude from listing items disposed of in the past."],
+    ["Date_acquired", "The date we acquired this equipment, as an ISOdate.", 'date'],
+    ["Date_disposed", "The date we got rid of this equipment, as an ISOdate.  We may exclude from listing items disposed of in the past.", 'date'],
     ["PAT_tested", "The date this equipment was last PAT tested."],
     ["Training_page", "The URL of a page in our training web site."],
     ["Owners_email", "The email of the owners (without 'mailto:')"],
@@ -107,7 +107,7 @@ INVENTORY_FIELDS = [
 
 TYPES_FIELDS = [
     ["name", "*The name of the type."],
-    ["parent", "*The name of the parent type."],
+    ["parent", "*The name of the parent type.", 'type'],
 ]
 
 MEMBER_PROPERTY_FIELDS = [
@@ -369,9 +369,8 @@ def set_location(location_id, barcode):
 def locations_for(typename):
     """Return the names of locations that a given type of item may be stored in.
     Uses the 'fits' column of the types database, which is a semicolon-separated list of location types."""
-    # TODO: if the typename is empty, allow everything except boxes
     fitting_location_types = [loctype.strip()
-                              for loctype in (type_attribute(typename, 'fits', default="").split(';')) or []]
+                              for loctype in (type_attribute(typename or 'unspecified', 'fits', default="").split(';')) or []]
     return {'location_types': fitting_location_types,
             'locations': [item['name']
                           for item in inventory_data().find({})
@@ -842,11 +841,6 @@ async def stock_locations(stocktype):
 @storage_manager.get("/levels/{item}")
 async def stock_levels(item):
     """Return the stock levels of an item."""
-    # TODO: check this
-    print("getting stock levels of", item)
-    for s in stock_data().find({'name': item}):
-        print(s)
-    print("---")
     result = {'name': item,
               'levels': {id_to_name(s['location']): s['quantity']
                          for s in stock_data().find({'name': item})}}

@@ -322,11 +322,10 @@ def edit_date(descr, value, item_dict):
     # I'd like to either put a date picker, or a checker, here.
     return T.input(type='text',
                    name=(name := just_name(descr)),
+                   # TODO: only offer this in some circumstances:
                    value=item_dict.get(name, "") or datetime.date.today().isoformat())
 
 def edit_equipment_class(descr, value, item_dict):
-    # For now, it's the same result as not having an edit handler, but
-    # I'd like to either put a select here
     return T.select(name=just_name(descr))[
         [[T.option(value=opt,
                    **({'selected': 'true'}
@@ -400,8 +399,12 @@ def extra_display_fields(fieldnames, item_dict, provenance=None):
                      if ((not (name := just_name(descr)).endswith("_URL"))
                          and (value := item_dict.get(name)) is not None)]]]
 
-def type_selector(kind='inventory-'):
-    return [[T.option(value=typename)[typename]
+def type_selector(kind='inventory-', old_value=None):
+    return [[T.option(value=typename,
+                      **({'selected': 'true'}
+                      if old_value==typename
+                      else {})
+                      )[typename]
              for typename in sorted(get_json(f"/{kind}types")['types'])]]
 
 def fields_query(fields):
@@ -454,6 +457,9 @@ def inventory_type_display_table(attributes_defined):
     return T.table[[[T.tr[T.td(class_='attr_table_label')[k], T.td[v]]]
                     for k, v in attributes_defined.items()]]
 
+def keys_except(given_keys, except_these):
+    return sorted(set(given_keys) - set(except_these))
+
 def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=None):
     original_existing = existing
     if existing is None:
@@ -467,8 +473,9 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
             T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='type_name')["Type name"]],
                          T.td[T.input(type='text', name='type_name', id='type_name', value=item_name)]],
                     T.tr[T.td(class_='attr_table_label')[T.label(for_='parent_type')["Parent type:"]],
-                         T.td[T.select(name='parent_type', id='parent_type')[type_selector()]]],
-                    (extra_form_fields(sorted(existing.keys()), existing)
+                         T.td[T.select(name='parent_type', id='parent_type')[type_selector(
+                             old_value=existing.get('parent') if existing else None)]]],
+                    (extra_form_fields(keys_except(existing.keys(), ['name', 'parent']), existing)
                      if get_existing or existing
                      else None)],
         T.button(type='submit')["Update type" if get_existing or existing else "Create type"]]]
@@ -702,7 +709,7 @@ def add_stock_table(page, item, levels=None):
                 T.input(type='hidden', name='location', value=location),
                 T.input(type='hidden', name='existing', value=str(count)),
             ]], T.span(class_='price')[str(selling_on_price)] if selling_on_price else None]
-          for location, count in (levels or get_json(f"/levels/{item}"))['levels'].items()]]])
+          for location, count in (levels or get_json(f"/levels/{item}")['levels']).items()]]])
 
 def add_details_panels(page, item_name, kind='inventory'):
     """Add to an item's page a switchable panel set for displaying or editing details of that item."""
@@ -775,9 +782,13 @@ def type_details(typename):
 @app.route("/stock/<stocktype>")
 def stock(stocktype):
     """Return a page about a type of stock."""
-    data = get_json(f"/levels/{stocktype}")
+    try:
+        data = get_json(f"/levels/{stocktype}")
+    except requests.exceptions.HTTPError:
+        return titled_page(stocktype, [top_heading("No such stock: " + stocktype),
+                                       T.p["Stock type ", stocktype , " not found"]])
     page = [T.div[top_heading("Stock: " + stocktype)]]
-    add_stock_table(page, stocktype, data)
+    add_stock_table(page, stocktype, levels=data)
     return titled_page(stocktype, page)
 
 @app.route("/<item>")

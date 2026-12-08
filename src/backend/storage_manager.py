@@ -246,14 +246,6 @@ def id_to_name(barcode):
     """Return the name of an item with the given barcode."""
     return inventory_data().find_one({'barcode': barcode})['name']
 
-@storage_manager.get("/name/{barcode}")
-def name(barcode):
-    """Look up a barcode (or name) and return a name."""
-    found = lookup(barcode)
-    return ({'barcode': found['barcode'], 'name': found['name']}
-            if found
-            else {'name': barcode, 'barcode': barcode})
-
 VIRTUAL_BARCODE_ISSUE_BASE = 1000000 # TODO: start using this
 
 def next_dummy_barcode():
@@ -481,7 +473,7 @@ def load_table(collection, text):
         try:
             converted = filter_empties(convert_dict_entries(row))
             print("inserting", row, converted)
-            res = collection.insert_one(converted)
+            collection.insert_one(converted)
             count += 1
         except Exception as e:
             print("problem while uploading a data table:", e)
@@ -776,32 +768,34 @@ def links_for_item(base_url: str, item: dict):
 
 @storage_manager.get("/item/{item}")
 async def item_home(item, request: Request):
-    """Return a 'home page' for the item.
+    """Return a 'home data page' for the item.
     If the item does not exist, return a result to help create it."""
     print("in /item for", item)
     item_dict = lookup(item)
-    return ({'links': {'new': f"{request.url}/new/unknown"},
-             'kind': 'unknown'}
-            if item_dict is None
-            else ({'name': item_dict['name'],
-                   'kind': item_dict['kind']}
-                  if item_dict['kind'] == 'type'
-                  else ({'name': item_dict['name'],
-                         'type': item_dict.get('type', 'unknown'),
-                         'kind': item_dict['kind'],
-                         'links': links_for_item(request.url, item_dict)}
-                        if not item_dict['kind'].startswith('new_')
-                        else {'kind': item_dict['kind'],
-                              'barcode': item_dict['barcode']})))
+    if item_dict is None:
+        return {'links': {'new': f"/new/{request.url}/unknown"},
+                'kind': 'unknown'}
+    if item_dict['kind'] == 'type':
+        return {'name': item_dict['name'],
+                'kind': 'type'}
+    return ({'kind': item_dict['kind'],
+             'barcode': item_dict['barcode']}
+            if item_dict['kind'].startswith('new_')
+            else {'name': item_dict['name'],
+                  'type': item_dict.get('type', 'unknown'),
+                  'kind': item_dict['kind'],
+                  'links': links_for_item(request.url, item_dict)})
 
 @storage_manager.get("/supplies/{item}")
 async def supplies(item):
     """Return the supplies for an item."""
-    types = stock_types_data()
-    return {st: {defn['barcode'] for defn in types.find({'name': st})}
-            for st in [s.strip()
-                       for s in lookup(item).get('supplies', "").split(';')
-                       if s]}
+    print("getting supplies for", item)
+    supply_types = [s.strip() for s in lookup(item).get('Supplies', "").split(';') if s]
+    print("supply types are", supply_types)
+    stock_types = stock_types_data()
+    return {supply_type: {defn.get('description') or defn.get('barcode', "")
+                          for defn in stock_types.find({'name': supply_type})}
+            for supply_type in supply_types}
 
 @storage_manager.get("/where/{item}")
 async def where(item, full=False):
@@ -825,11 +819,11 @@ async def where(item, full=False):
 
 def stock_contents_at_location(location):
     """Return what is stocked at this location."""
-    return [contents for contents in stock_data().find({'location': lookup(location)['barcode']})]
+    return list(stock_data().find({'location': lookup(location)['barcode']}))
 
 def locations_of_stock(stock):
     """Return the locations of a stock type."""
-    return [loc for loc in stock_data().find({'name': stock})]
+    return list(stock_data().find({'name': stock}))
 
 @storage_manager.get("/stocked/{location}")
 async def stocked(location):
@@ -1033,9 +1027,10 @@ async def provenance(item, attr):
 @storage_manager.get("/attributes/{item}/{attrs}")
 async def attributes(item, attrs):
     """Return selected attributes of this item, if given a selection."""
+    item_dict = lookup(item)
     return {attr: value
             for attr in attrs.split(';')
-            if ((value := item_attribute(item, attr)) is not None)}
+            if ((value := item_attribute(item_dict, attr)) is not None)}
 
 @storage_manager.get("/attributes_defined_by_type/{typename}")
 def attributes_defined_by_type(typename):
@@ -1102,9 +1097,6 @@ async def move(item: Annotated[str, Form()],
                     'location_name': location_data['name']}
         raise HTTPException(status_code=404,
                             detail=f"Location {location} not found when storing an item")
-    else:
-        pass                    # TODO store stock separately, using quantity
-                                # TODO call update_stock for this, or inline it here
 
 @storage_manager.post("/delete/{item}")
 async def delete_item(item: str, user: auth.AdminUser):

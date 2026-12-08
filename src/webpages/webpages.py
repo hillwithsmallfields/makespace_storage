@@ -15,7 +15,7 @@ from barcode import EAN13
 from barcode.writer import SVGWriter
 
 from expressionive.expressionive import htmltags as T
-import expressionive.exprpages as exprpages
+from expressionive import exprpages
 from expressionive.expridioms import switchable_panel, wrap_box
 
 import web_auth
@@ -163,14 +163,14 @@ def home_page():
         "Makespace asset tracker",
         T.div[top_heading("Makespace asset tracker home page"),
               T.div[T.h2["Top-level locations"],
-                    T.ul[[T.li[T.span(class_="location")[T.a(href=f"/{site}")[site]]]
+                    T.ul[[T.li[T.span(class_="location")[T.a(href=f"/item/{site}")[site]]]
                           for site in get_json("/sites")['sites']]]],
               T.div[T.h2["Top-level types"],
-                    T.ul[[T.li[T.span(class_="type")[T.a(href=tlt)[tlt.title()]]]
+                    T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{tlt}")[tlt.title()]]]
                           for tlt in get_json("/top-level-types")['types']]]],
               T.div[T.h2["Stock types"],
-                    T.ul[[T.li[T.span(class_="type")[T.a(href=f"/stock/{tlt}")[tlt.title()]]]
-                          for tlt in get_json("/stock-types")['types']]]]])
+                    T.ul[[T.li[T.span(class_="type")[T.a(href=f"/stock/{st}")[st.title()]]]
+                          for st in get_json("/stock-types")['types']]]]])
 
 @app.route("/move", methods=['post'])
 def move():
@@ -252,6 +252,7 @@ def just_names(names):
     return [just_name(name) for name in names]
 
 def supplies_value(descr, value, item_dict):
+    """Return a displayable form of a semicolon-separated list of supplies names."""
     return [T.a(href=f"/item/{si}")[si]
             for si in [s.strip() for s in value.split(';')]]
 
@@ -322,8 +323,10 @@ def edit_date(descr, value, item_dict):
     # I'd like to either put a date picker, or a checker, here.
     return T.input(type='text',
                    name=(name := just_name(descr)),
-                   # TODO: only offer this in some circumstances:
-                   value=item_dict.get(name, "") or datetime.date.today().isoformat())
+                   value=item_dict.get(name, "")
+                   or (datetime.date.today().isoformat()
+                       if name == "Date acquired"
+                       else ""))
 
 def edit_equipment_class(descr, value, item_dict):
     return T.select(name=just_name(descr))[
@@ -458,9 +461,11 @@ def inventory_type_display_table(attributes_defined):
                     for k, v in attributes_defined.items()]]
 
 def keys_except(given_keys, except_these):
+    """Return the keys in the first argument, except those also in the second argument."""
     return sorted(set(given_keys) - set(except_these))
 
 def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=None):
+    """Return a form for setting values of an edit form for type data."""
     original_existing = existing
     if existing is None:
         if get_existing:
@@ -481,6 +486,7 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
         T.button(type='submit')["Update type" if get_existing or existing else "Create type"]]]
 
 def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True):
+    """Return a form to link a barcode to a stock type."""
     return T.div[
         T.p["""Stock items are known by their stock type name, and not by barcode, """,
             """because there may be multiple barcodes for each stock type.""",
@@ -513,8 +519,8 @@ def link_stock_type():
          T.h2["Returned value"],
          T.pre[str(result)]])
 
-@app.route("/item/<item>/new/<hint>")
-def create_something_page(item, hint):
+@app.route("/new/<hint>/<item>")
+def create_something_page(hint, item):
     numeric = re.match("^[0-9]+$", item)
     barcode = int(item) if numeric else None
     if numeric:
@@ -545,7 +551,7 @@ def create_something_page(item, hint):
                                initial=hint or 'inventory')],
         body_params={'onload': f"select_version('creator_switcher', {hint or 'inventory'});"})
 
-@app.route("/new_type", methods=['post'])
+@app.route("/new/type", methods=['post'])
 def new_type():
     params = dict(request.form.items())
     j = post_form("/new_type", params=params)
@@ -553,7 +559,7 @@ def new_type():
                        [top_heading("Created type " + params['type_name']),
                         T.p["Created type with result ", str(j)]])
 
-# @app.route("/new_stock", methods=['post'])
+# @app.route("/new/stock", methods=['post'])
 # def new_stock():
 #     params = dict(request.form.items())
 #     j = post_form("/new_stock", params=params)
@@ -561,7 +567,7 @@ def new_type():
 #                        [top_heading("Created a stock item"),
 #                         T.p["Created a stock item with result ", str(j)]])
 
-@app.route("/new_inventory", methods=['post'])
+@app.route("/new/inventory", methods=['post'])
 def new_inventory():
     item_name = request.form.get('item_name')
     item_type = request.form.get('item_type')
@@ -572,7 +578,7 @@ def new_inventory():
                        [top_heading("Creating inventory"),
                         T.p["Creating inventory with result ", str(j)]])
 
-@app.route("/new_member_property", methods=['post'])
+@app.route("/new/member_property", methods=['post'])
 def new_member_property():
     # TODO: add whatever fields are present
     j = post_form("/new_member_property", params={'barcode': request.form.get('barcode')})
@@ -610,13 +616,13 @@ def search_results_or_create(item, item_fetch_result):
     search_results = get_json("/search", params={'pattern': item})
     page = [top_heading("No exact match"),
             T.p[f'There was no exact match for "{item}".']]
-    if any(search_results.values()):
+    if any(found := search_results.values()):
         page.append([T.p["The following partial matches were found:"],
                      [[[T.h2[group.title()],
                         T.ul[[T.li[T.a(href=f"/item/{pm['name']}")[pm['name']]] for pm in matches]]]
                        for group, matches in search_results.items()
                        if matches]]])
-    page.append([T.p["If none of those is what you meant, you can now ",
+    page.append([T.p["If none of those is what you meant, you can now " if found else "You can now ",
                      T.a(href=item_fetch_result['links']['new'].replace(API, WEB))[f"create {item}"],
                      "."]])
     return titled_page(f"Item {item} not found", page)
@@ -751,8 +757,9 @@ def add_supplies_details(page, supplies):
     """Add to a page details of the supplies used by this item."""
     page.append(T.div(class_='supplies')[
         T.div(class_='supplies')[
-            T.h2["Supplies"],
-            T.ul[[T.li[k, str(v)]
+            T.h2["Consumables used"],
+            T.ul[[T.li[T.a(href=f"/stock/{k}")[k],
+                       T.ul[[T.li[str(ve)] for ve in v]]]
                   for k, v in supplies.items()]]]])
 
 @app.route("/type/<typename>")
@@ -779,7 +786,7 @@ def type_item_home(typename):
                 initial='display'))
     # TODO: add supplies for this type
     add_related_types(typename, page)
-    page.append([T.h2[f'Items of type "{typename}"'],
+    page.append([T.h2[f'Items of type "{typename} and of its subtypes"'],
                  list_for_type(typename)])
     return titled_page(title,
                        T.div(class_="types_page")[page],
@@ -799,7 +806,7 @@ def inventory_item_home(item, api_res=None):
     contents = get_json(f"/contents/{item}")
     location = details['nest']
     title = f"{item_name} ({item_type})"
-    summary = [item_name, " is a ", api_res['kind'], " item ", summarise_location(location)]
+    summary = [item_name, " is an inventory item ", summarise_location(location), " of type ", item_type]
     if equipment_class:
         summary.append([" and is ",
                         T.span(class_=equipment_class)[equipment_class, " equipment"]])
@@ -848,12 +855,13 @@ def stock_item_home(stocktype):
     return titled_page(stocktype, page)
 
 ITEM_HOME_DISPATCH = {
+    'inventory': inventory_item_home,
     'type': lambda item, _api_res: type_item_home(item),
-     'new_inventory': lambda _item, api_res: redirect(f"/item/{api_res['barcode']}/new/inventory"),
-     'new_member_property': lambda _item, api_res: redirect(f"/item/{api_res['barcode']}/new/member_property"),
-     'new_stock': lambda _item, api_res: redirect(f"/item/{api_res['barcode']}/new/stockcode"),
-     'stock': lambda item, _api_res: stock_item_home(item),
-     'unknown': lambda item, api_res: search_results_or_create(item, api_res),
+    'stock': lambda item, _api_res: stock_item_home(item),
+    'unknown': search_results_or_create,
+    'new_inventory': lambda _item, api_res: redirect(f"/new/inventory/{api_res['barcode']}"),
+    'new_member_property': lambda _item, api_res: redirect(f"/new/member_property{api_res['barcode']}"),
+    'new_stock': lambda _item, api_res: redirect(f"/new/stockcode/{api_res['barcode']}"),
 }
 
 @app.route("/<item>")
@@ -863,8 +871,10 @@ def item_home(item=None):
     if item is None:
         item = request.args.get('item')
     api_res = get_json(f"/item/{item}")
-    return ITEM_HOME_DISPATCH.get(api_res['kind'],
-                                  lambda item, api_res: inventory_item_home(item, api_res))(item, api_res)
+    kind = api_res['kind']
+    if kind not in ITEM_HOME_DISPATCH:
+        kind = 'inventory'
+    return ITEM_HOME_DISPATCH[kind](item, api_res)
 
 def list_for_type(typename):
     """Return the expressionive structure listing the things of the given typename."""

@@ -402,13 +402,14 @@ def extra_display_fields(fieldnames, item_dict, provenance=None):
                      if ((not (name := just_name(descr)).endswith("_URL"))
                          and (value := item_dict.get(name)) is not None)]]]
 
-def type_selector(kind='inventory-', old_value=None):
-    return [[T.option(value=typename,
-                      **({'selected': 'true'}
+def type_selector(name='item_type', kind='inventory-', old_value=None, extra=[]):
+    return T.select(name=name, id=name)[
+        [[T.option(value=typename,
+                   **({'selected': 'true'}
                       if old_value==typename
                       else {})
-                      )[typename]
-             for typename in sorted(get_json(f"/{kind}types")['types'])]]
+                   )[typename]
+          for typename in extra + sorted(get_json(f"/{kind}types")['types'])]]]
 
 def fields_query(fields):
     return ';'.join(just_name(f) for f in fields)
@@ -422,7 +423,7 @@ def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
                 T.tr[T.td(class_='attr_table_label')[T.label(for_='item_name')["Item name:"]],
                      T.td[T.input(type='text', name='item_name', value=item_name)]],
                 T.tr[T.td(class_='attr_table_label')[T.label(for_='item_type')["Item type:"]],
-                     T.td[T.select(name='item_type', id='item_type')[type_selector()]]],
+                     T.td[type_selector()]],
                 extra_form_fields(extra_fields,
                                   (get_json(f"/attributes/{item_name}/{extra_fields_query}")
                                    if get_existing
@@ -437,8 +438,8 @@ def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=Tr
     return T.div[T.form(action="/new_member_property", method='post')[
         T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='barcode')["Barcode:"]],
                      T.td[T.input(type='text', name='barcode', value=str(barcode))]],
-                T.tr[T.td(class_='attr_table_label')[T.label(for_='item_type')["Item type:"]],
-                     T.td[T.select(name='item_number', id='item_type')[type_selector()]]],
+                T.tr[T.td(class_='attr_table_label')[T.label(for_='item_number')["Your item number:"]],
+                     T.td[T.input(type='text', name='item_number')]],
                 extra_form_fields(extra_fields,
                                   (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
                            if get_existing
@@ -477,10 +478,9 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
         T.form(action="/new_type", method='post')[
             T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='type_name')["Type name"]],
                          T.td[T.input(type='text', name='type_name', id='type_name', value=item_name)]],
-                    T.tr[T.td(class_='attr_table_label')[T.label(for_='parent_type')["Parent type:"]],
-                         T.td[T.select(name='parent_type', id='parent_type')[type_selector(
-                             old_value=existing.get('parent') if existing else None)]]],
-                    (extra_form_fields(keys_except(existing.keys(), ['name', 'parent']), existing)
+                         T.tr[T.td(class_='attr_table_label')[T.label(for_='parent_type')["Parent type:"]],
+                         T.td[type_selector(name='parent_type', old_value=existing.get('parent') if existing else None)]],
+                         (extra_form_fields(keys_except(existing.keys(), ['name', 'parent']), existing)
                      if get_existing or existing
                      else None)],
         T.button(type='submit')["Update type" if get_existing or existing else "Create type"]]]
@@ -495,7 +495,7 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True)
         T.table[T.tr[T.td[T.label(for_='barcode')["Barcode:"]],
                      T.td[T.input(type='text', name='barcode', value=str(barcode))]],
                 T.tr[T.td[T.label(for_='type_name')["Type name:"]],
-                     T.td[T.select(name='type_name', id='type_name')[[T.option["New stock type"]] + type_selector(kind='stock-')]]],
+                     T.td[type_selector(name='type_name', kind='stock-', extra=["New stock type"])]],
                 T.tr[T.td[T.label(for_='new_stock_type')["New stock type"]],
                      T.td[T.input(type='text', name='new_stock_type', value="")]]],
         T.button(type='submit')["Link stock type"]]]
@@ -806,7 +806,7 @@ def inventory_item_home(item, api_res=None):
     contents = get_json(f"/contents/{item}")
     location = details['nest']
     title = f"{item_name} ({item_type})"
-    summary = [item_name, " is an inventory item ", summarise_location(location), " of type ", item_type]
+    summary = [item_name, " is an inventory item ", summarise_location(location), " of type ", T.a(href=f"/type/{item_type}")[item_type]]
     if equipment_class:
         summary.append([" and is ",
                         T.span(class_=equipment_class)[equipment_class, " equipment"]])

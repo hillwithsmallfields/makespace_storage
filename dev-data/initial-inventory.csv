@@ -1,5 +1,5 @@
-barcode,name,description,location,type,class,Manufacturer,Model,Serial number,power,PAT class,PAT date,PAT status,PAT due
-954,16 Mill Lane,,,building,,,,,,,,,
+Barcode,Name,Description,Location,Type,Class,Manufacturer,Model,Serial number,Power,PAT class,PAT date,PAT status,PAT due
+954,16 Mill Lane,,0,building,,,,,,,,,
 1001,Main space,,954,room,,,,,,,,,
 958,Corridor,,954,room,,,,,,,,,
 959,Classroom,,954,room,,,,,,,,,
@@ -17,7 +17,7 @@ barcode,name,description,location,type,class,Manufacturer,Model,Serial number,po
 984,Craft room,,954,room,,,,,,,,,
 1060,Space under craft room,,954,room,,,,,,,,,
 1059,Space under kitchen,,954,room,,,,,,,,,
-1000001,56 Clifton Road,,,building,,,,,,,,,
+1000001,56 Clifton Road,,0,building,,,,,,,,,
 1000002,Big space,,1000001,room,,,,,,,,,
 1000003,Original kitchen,,1000001,room,,,,,,,,,
 1000004,Staircase,,1000001,room,,,,,,,,,
@@ -296,7 +296,6 @@ barcode,name,description,location,type,class,Manufacturer,Model,Serial number,po
 919,Glamdring,,1001,Trotec laser cutter,red,Trotec,,,13A,,,,
 831,Microscope,,1001,microscope,red,Leica,DMLM,,13A,,,,
 953,Electronics bench 0,,1001,workbench,,,,,,,,,
-950,Electronics bench 1,,1001,workbench,,,,,,,,,
 999999,Electronics bench 2,,1001,workbench,,,,,,,,,
 950,Electronics supply cupboard,,1001,cupboard,,,,,,,,,
 1079,Shelf 1 of electronics supply cupboard,,950,cupboard,,,,,,,,,

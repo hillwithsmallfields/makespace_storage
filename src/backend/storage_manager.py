@@ -52,7 +52,8 @@ def is_barcode(code):
     """Return whether a string looks like a barcode (rather than name).
     If an int is given, it is assumed to be a barcode."""
     return (isinstance(code, int)
-            or BARCODE_REGEXP.match(code))
+            or (isinstance(code, str)
+                and BARCODE_REGEXP.match(code)))
 
 def is_inventory(barcode):
     """Return whether a barcode is an inventory barcode."""
@@ -415,10 +416,10 @@ def full_location(item):
     print("making full location for item", item, "of kind", item['kind'])
     match item['kind']:
         case 'inventory':
-            return fill_out_location(item['location'])
+            return fill_out_location(item['location']) if 'location' in item else ""
         case 'stock':
             return [fill_out_location(partial_stock)
-                    for partial_stock in item['locations']]
+                    for partial_stock in item.get('locations', [])]
         case _:
             return []
 
@@ -838,13 +839,13 @@ async def stocked(location):
 async def stock_locations(stocktype):
     return locations_of_stock(stocktype)
 
-@storage_manager.get("/levels/{item}")
+@storage_manager.get("/stock_levels/{item}")
 async def stock_levels(item):
     """Return the stock levels of an item."""
     result = {'name': item,
               'levels': {id_to_name(s['location']): s['quantity']
                          for s in stock_data().find({'name': item})}}
-    print("returning", result)
+    print("stock_levels returning", result)
     return result
 
 @storage_manager.post("/update_stock")
@@ -943,7 +944,9 @@ async def details(item):
     """Return the details of an item."""
     print("getting details of", item)
     item = lookup(item)
-    print("got details:", item)
+    print("got details", item, "for item", item)
+    if not item:
+        return None
     loc = full_location(item)
     result = {'kind': item['kind'],
               'name': item.get('name', ""),

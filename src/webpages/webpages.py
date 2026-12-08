@@ -169,7 +169,7 @@ def home_page():
                     T.ul[[T.li[T.span(class_="type")[T.a(href=tlt)[tlt.title()]]]
                           for tlt in get_json("/top-level-types")['types']]]],
               T.div[T.h2["Stock types"],
-                    T.ul[[T.li[T.span(class_="type")[T.a(href=tlt)[tlt.title()]]]
+                    T.ul[[T.li[T.span(class_="type")[T.a(href=f"/stock/{tlt}")[tlt.title()]]]
                           for tlt in get_json("/stock-types")['types']]]]])
 
 @app.route("/move", methods=['post'])
@@ -683,7 +683,12 @@ def consume():
 
 def location_text(location):
     """Return text to display a location."""
-    details = get_json(f"/details/{location}")
+    try:
+        details = get_json(f"/details/{location}")
+        if not details:
+            return ["No location understood from ", location, " so cannot generate a location text from it."]
+    except requests.exceptions.HTTPError:
+        return ["Could not fetch location data for ", location, "."]
     full = details['location']
     return [T.span(class_='location')[T.a(href=f"/item/{location}")[details['name']],
                                       T.span(class_='full_location')[full]]]
@@ -709,7 +714,7 @@ def add_stock_table(page, item, levels=None):
                 T.input(type='hidden', name='location', value=location),
                 T.input(type='hidden', name='existing', value=str(count)),
             ]], T.span(class_='price')[str(selling_on_price)] if selling_on_price else None]
-          for location, count in (levels or get_json(f"/levels/{item}")['levels']).items()]]])
+          for location, count in (levels or get_json(f"/stock_levels/{item}"))['levels'].items()]]])
 
 def add_details_panels(page, item_name, kind='inventory'):
     """Add to an item's page a switchable panel set for displaying or editing details of that item."""
@@ -751,7 +756,8 @@ def add_supplies_details(page, supplies):
                   for k, v in supplies.items()]]]])
 
 @app.route("/type/<typename>")
-def type_details(typename):
+def type_item_home(typename):
+    """Return a page describing a type."""
     title = f'Details of type "{typename}"'
     page = [top_heading(title)]
     if (attributes_defined := get_json(f"/attributes_defined_by_type/{typename}")):
@@ -779,59 +785,21 @@ def type_details(typename):
                        T.div(class_="types_page")[page],
                        body_params={'onload': "select_version('display_or_edit_types_switcher', 'display');"})
 
-@app.route("/stock/<stocktype>")
-def stock(stocktype):
-    """Return a page about a type of stock."""
-    try:
-        data = get_json(f"/levels/{stocktype}")
-    except requests.exceptions.HTTPError:
-        return titled_page(stocktype, [top_heading("No such stock: " + stocktype),
-                                       T.p["Stock type ", stocktype , " not found"]])
-    page = [T.div[top_heading("Stock: " + stocktype)]]
-    add_stock_table(page, stocktype, levels=data)
-    return titled_page(stocktype, page)
-
-@app.route("/<item>")
-def item_home(item=None):
-    """Display the home page for an item."""
-    if item is None:
-        item = request.args.get('item')
-    res = get_json(f"/item/{item}")
-    if res['kind'] == 'unknown':
-
-        # this is an API link, and I need to make it into a web server one
-        # return redirect(res['links']['new'].replace(API, WEB))
-
-        return search_results_or_create(item, res)
-
-        # return titled_page("checking", T.p[res['links']['new'].replace(API, WEB)])
-    if  res['kind'] == 'type':
-        title = f'Type "{item}"'
-        page = [T.div(class_='types')
-                [top_heading(title),
-                 T.h2[f'Items of type "{item}"'],
-                 list_for_type(item)]]
-        add_related_types(item, page)
-        return titled_page(title, page)
-    if res['kind'] == 'new_inventory':
-        return redirect(f"/item/{res['barcode']}/new/inventory")
-    if res['kind'] == 'new_member_property':
-        return redirect(f"/item/{res['barcode']}/new/member_property")
-    if res['kind'] == 'new_stock':
-        return redirect(f"/item/{res['barcode']}/new/stockcode")
-    if res['kind'] == 'stock':
-        return stock(item)
+@app.route("/inventory/<item>")
+def inventory_item_home(item, api_res=None):
+    """Return a page describing an inventory item."""
+    if api_res is None:
+        api_res = get_json(f"/item/{item}")
     details = get_json(f"/details/{item}")
     equipment_class = get_attribute(item, 'equipment class', default=None)
     types = details.get('types')
-    item_name = res['name']
-    item_type = res['type']
+    item_name = api_res['name']
+    item_type = api_res['type']
     barcode = details['details']['barcode']
-    links = res['links']
     contents = get_json(f"/contents/{item}")
     location = details['nest']
     title = f"{item_name} ({item_type})"
-    summary = [item_name, " is a ", res['kind'], " item ", summarise_location(location)]
+    summary = [item_name, " is a ", api_res['kind'], " item ", summarise_location(location)]
     if equipment_class:
         summary.append([" and is ",
                         T.span(class_=equipment_class)[equipment_class, " equipment"]])
@@ -861,11 +829,42 @@ def item_home(item=None):
         panels.append(wrap_box(T.div[T.h2["Types"],
                                      T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{t}")[t]]] for t in types]]],
                                T.img(src=f"/barcode/{barcode}")))
-    add_details_panels(panels, item_name, res['kind'])
+    add_details_panels(panels, item_name, api_res['kind'])
     page.append(wrap_box(*panels))
     return titled_page(title, page,
                        body_params={'onload': "main_page_setup();"},
                        header_params={'current_item': item_name, 'item_page': True})
+
+@app.route("/stock/<stocktype>")
+def stock_item_home(stocktype):
+    """Return a page about a type of stock."""
+    try:
+        data = get_json(f"/stock_levels/{stocktype}")
+    except requests.exceptions.HTTPError:
+        return titled_page(stocktype, [top_heading("No such stock: " + stocktype),
+                                       T.p["Stock type ", stocktype , " not found"]])
+    page = [T.div[top_heading("Stock: " + stocktype)]]
+    add_stock_table(page, stocktype, levels=data)
+    return titled_page(stocktype, page)
+
+ITEM_HOME_DISPATCH = {
+    'type': lambda item, _api_res: type_item_home(item),
+     'new_inventory': lambda _item, api_res: redirect(f"/item/{api_res['barcode']}/new/inventory"),
+     'new_member_property': lambda _item, api_res: redirect(f"/item/{api_res['barcode']}/new/member_property"),
+     'new_stock': lambda _item, api_res: redirect(f"/item/{api_res['barcode']}/new/stockcode"),
+     'stock': lambda item, _api_res: stock_item_home(item),
+     'unknown': lambda item, api_res: search_results_or_create(item, api_res),
+}
+
+@app.route("/<item>")
+def item_home(item=None):
+    """Display the home page for an item.
+    This is the dispatch function for all the kinds of item."""
+    if item is None:
+        item = request.args.get('item')
+    api_res = get_json(f"/item/{item}")
+    return ITEM_HOME_DISPATCH.get(api_res['kind'],
+                                  lambda item, api_res: inventory_item_home(item, api_res))(item, api_res)
 
 def list_for_type(typename):
     """Return the expressionive structure listing the things of the given typename."""
@@ -877,6 +876,7 @@ def list_for_type(typename):
 
 @app.route("/<typename>/list")
 def type_list(typename):
+    """Return a page listing the known types."""
     return titled_page("Type list",
                        T.div[top_heading("List of " + typename),
                              list_for_type(typename)])

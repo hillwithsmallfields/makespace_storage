@@ -115,7 +115,7 @@ TYPES_FIELDS = [
 
 MEMBER_PROPERTY_FIELDS = [
     ["Arrival_date", "The date you brought the item into the space.", 'date'],
-    ['Location', "*The location of the item.", 'Location'],
+    ['Location', "*The location of the item.", 'location'],
     ['Name', "A name for the item.  Does not have to be unique."],
     ['Description', "A short free-text description of the item."]
     ]
@@ -294,6 +294,7 @@ def lookup(name_or_barcode):
 
     if isinstance(name_or_barcode, dict):
         return mark_kind(name_or_barcode, 'unknown')
+
     if is_barcode(name_or_barcode):
         barcode = normalise_barcode(name_or_barcode)
         is_inv = is_inventory(barcode)
@@ -315,17 +316,24 @@ def lookup(name_or_barcode):
         if (found := stock_types_data().find_one({'Barcode': name_or_barcode})):
             return mark_kind(found, 'stocktype')
         print("did not find barcode", barcode, "inventory:", is_inv, "memprop:", is_memprop)
-        return {'kind': 'new_inventory' if is_inv else ('new_member_property' if is_memprop else 'new_stock'),
+        result = {'kind': 'new_inventory' if is_inv else ('new_member_property' if is_memprop else 'new_stock'),
                 'barcode': int(barcode)}
+        print ("lookup result is", result)
+        return result
+
     if (item := inventory_data().find_one({'Name': name_or_barcode})):
         print("looked up name in inventory and got", item)
         return mark_kind(item, 'inventory')
+
     if (item := stock_data().find_one({'Name': name_or_barcode})):
         return mark_kind(item, 'stock')
+
     if (item := types_data().find_one({'Name': name_or_barcode})):
         return mark_kind(item, 'type')
+
     if (item := stock_types_data().find_one({'Name': name_or_barcode})):
         return mark_kind(item, 'stocktype')
+
     return None
 
 def direct_contents(location_barcode, collection):
@@ -741,9 +749,12 @@ async def new_type(request: Request):
             'type': type_name}
 
 @storage_manager.post("/link_stock_type")
-async def link_stock_type(type_name: Annotated[str, Form()],
-                          barcode: Annotated[int, Form()]):
+async def link_stock_type(request: Request):
     """Link a shop barcode to a stock type."""
+    fields = dict(await request.form())
+    for k, v in fields.items():
+        print("  stock linking field", k, "is", v)
+    barcode = fields['barcode']
     r = stock_types_data().update_one({'Barcode': barcode},
                                       {'$set': {'Name': type_name}},
                                       upsert=True)
@@ -782,14 +793,16 @@ async def item_home(item, request: Request):
         return {'name': item_dict['Name'],
                 'kind': 'type'}
     print("making new or unknown response from", item_dict)
-    return ({'kind': item_dict['kind'],
-             'barcode': item_dict['barcode']}
-            if item_dict['kind'].startswith('new_')
-            else {'name': item_dict['Name'],
-                  'type': item_dict.get('Type', 'unknown'),
-                  'kind': item_dict['kind'],
-                  'links': links_for_item(request.url, item_dict)})
-
+    result = ({'kind': item_dict['kind'],
+               'barcode': item_dict['barcode']}
+              if item_dict['kind'].startswith('new_')
+              else {'name': item_dict['Name'],
+                    'type': item_dict.get('Type', 'unknown'),
+                    'kind': item_dict['kind'],
+                    'links': links_for_item(request.url, item_dict)})
+    print("result of item_home is", result)
+    return result
+    
 @storage_manager.get("/supplies/{item}")
 async def supplies(item):
     """Return the supplies for an item."""

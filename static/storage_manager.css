@@ -28,6 +28,10 @@
     color: green;
 }
 
+.please_add {
+    color: red;
+}
+
 div.types {
     background-color=#ffff80;
     border-width: 1;

@@ -550,7 +550,7 @@ def create_something_page(hint, item):
                                order=['inventory', 'member_property', 'type', 'stocktype', 'stockcode'],
                                buttons_side='top',
                                initial=hint or 'inventory')],
-        body_params={'onload': f"select_version('creator_switcher', {hint or 'inventory'});"})
+        body_params={'onload': f"select_version('creator_switcher', '{hint or inventory}');"})
 
 @app.route("/new/type", methods=['post'])
 def new_type():
@@ -696,9 +696,8 @@ def location_text(location):
             return ["No location understood from ", location, " so cannot generate a location text from it."]
     except requests.exceptions.HTTPError:
         return ["Could not fetch location data for ", location, "."]
-    full = details['Location']
-    return [T.span(class_='location')[T.a(href=f"/item/{location}")[details['Name']],
-                                      T.span(class_='full_location')[full]]]
+    return [T.span(class_='location')[T.a(href=f"/item/{location}")[details['details']['Name']],
+                                      T.span(class_='full_location')[details['details']['Location']]]]
 
 def add_stock_table(page, item, levels=None):
     """Add to a page a table describing the stock held in this location."""
@@ -708,7 +707,7 @@ def add_stock_table(page, item, levels=None):
         T.tr[T.th["Location"], T.th["Quantity"], T.th["Adjust by"] if editable else None],
         [[T.tr[
             T.td(class_="stock_item attr_table_label")[
-                location_text(location)],
+                location_text(location) if location else T.span(class_="please_add")["Please set a location"]],
             T.td[str(count)],
             None if not editable else T.td[T.form(action="/update_stock", method='post')[
                 T.input(type='text', name='delta', value="1"),
@@ -861,7 +860,7 @@ ITEM_HOME_DISPATCH = {
     'stock': lambda item, _api_res: stock_item_home(item),
     'unknown': search_results_or_create,
     'new_inventory': lambda _item, api_res: redirect(f"/new/inventory/{api_res['barcode']}"),
-    'new_member_property': lambda _item, api_res: redirect(f"/new/member_property{api_res['barcode']}"),
+    'new_member_property': lambda _item, api_res: redirect(f"/new/member_property/{api_res['barcode']}"),
     'new_stock': lambda _item, api_res: redirect(f"/new/stockcode/{api_res['barcode']}"),
 }
 

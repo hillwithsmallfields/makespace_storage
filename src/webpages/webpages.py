@@ -493,8 +493,8 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True)
             """because there may be multiple barcodes for each stock type.""",
             """This form is to link a new barcode to an existing stock type."""],
         T.form(action="/link_stock_type", method='post')[
-        T.table[T.tr[T.td[T.label(for_='Barcode')["Barcode:"]],
-                     T.td[T.input(type='text', name='Barcode', value=str(barcode))]],
+        T.table[T.tr[T.td[T.label(for_='barcode')["Barcode:"]],
+                     T.td[T.input(type='text', name='barcode', value=str(barcode))]],
                 T.tr[T.td[T.label(for_='type_name')["Type name:"]],
                      T.td[type_selector(name='type_name', kind='stock-', extra=["New stock type"])]],
                 T.tr[T.td[T.label(for_='new_stock_type')["New stock type"]],
@@ -509,7 +509,7 @@ def link_stock_type():
     new_stock_type = request.form.get("new_stock_type")
     stock_type = new_stock_type if type_name == "New stock type" else type_name
     result = post_form("/link_stock_type",
-                       params={'Barcode': barcode,
+                       params={'barcode': barcode,
                                'type_name': stock_type})
     return titled_page(
         "Stock type link confirmation",

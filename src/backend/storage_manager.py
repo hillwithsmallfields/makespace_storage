@@ -755,6 +755,7 @@ async def link_stock_type(request: Request):
     for k, v in fields.items():
         print("  stock linking field", k, "is", v)
     barcode = fields['barcode']
+    type_name = fields['type_name']
     r = stock_types_data().update_one({'Barcode': barcode},
                                       {'$set': {'Name': type_name}},
                                       upsert=True)

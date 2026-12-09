@@ -292,7 +292,7 @@ def edit_supplies(descr, value, item_dict):
                    name=(name := just_name(descr)),
                    value=item_dict.get(name, ""))
 
-def location_selector(field_name, item_type):
+def location_selector(field_name, item_type, old_location_name=None):
     return (T.select(name=field_name, id=field_name)[
         [T.option(value=opt,
                   # I have to not supply 'selected' at all, as selected=False doesn't work
@@ -312,7 +312,7 @@ def edit_location(descr, value, item_dict):
             if (name
                 and get_json(f"/attribute/{name}/Fixed")['Fixed']
                 and web_auth.current_user()['level'] != 'admin')
-            else location_selector(field_name, item_type))
+            else location_selector(field_name, item_type, old_location_name))
 
 def edit_type(descr, value, item_dict):
     # For now, it's the same result as not having an edit handler, but
@@ -674,13 +674,13 @@ def update_stock():
     action = request.form.get('action')
     delta = request.form.get('delta')
     stock_item = request.form.get('stock_item')
-    location = request.form.get('Location')
+    location = request.form.get('location')
     existing = request.form.get('existing')
     post_form("/update_stock", params={
         'action': action,
         'delta': delta,
         'stock_item': stock_item,
-        'Location': location,
+        'location': location,
         'existing': existing,
         'referring_page': referring_page,
     })
@@ -738,10 +738,14 @@ def add_stock_table(page, item, levels=None):
               for location, count in levels.items()]]])
     page.append(T.div[
         T.h2["Add new storage location for ", item],
-        T.form[T.table[T.tr[T.td[T.label(for_='location')["Location"]],
-                            T.td[location_selector(field_name='location', item_type=item)]],
-                       T.tr[T.td[T.label(for_='quantity')["Quantity"]],
-                            T.td[T.input(type='text', value='1')]]],
+        T.form(action="/update_stock", method='post')[
+            T.input(type='hidden', name='referring_page', value=request.url),
+            T.input(type='hidden', name='stock_item', value=item),
+            T.input(type='hidden', name='action', value='+'),
+            T.table[T.tr[T.td[T.label(for_='location')["Location"]],
+                         T.td[location_selector(field_name='location', item_type=item)]],
+                    T.tr[T.td[T.label(for_='delta')["Quantity"]],
+                         T.td[T.input(name='delta', type='text', value='1')]]],
             T.button(type='submit')["Store stock item"]]])
 
 def add_details_panels(page, item_name, kind='inventory'):

@@ -371,9 +371,11 @@ def set_location(location_id, barcode):
 @storage_manager.get("/locations_for/{typename}")
 def locations_for(typename):
     """Return the names of locations that a given type of item may be stored in.
-    Uses the 'fits' column of the types database, which is a semicolon-separated list of location types."""
+    Uses the 'Fits' column of the types database, which is a semicolon-separated list of location types."""
+    fits_string = type_attribute(typename or 'unspecified', 'Fits', default="box;shelf;cupboard;room")
     fitting_location_types = [loctype.strip()
-                              for loctype in (type_attribute(typename or 'unspecified', 'Fits', default="").split(';')) or []]
+                              for loctype in (fits_string.split(';')) or []]
+    print("found fitting location types", fitting_location_types, "for typename", typename)
     return {'location_types': fitting_location_types,
             'locations': [item['Name']
                           for item in inventory_data().find({})
@@ -651,7 +653,6 @@ async def top_level_types():
         {}
     ))
     return {'types': [t['Name'] for t in types if not t.get('Parent')]}
-
 @storage_manager.get("/suggested_fields")
 async def suggested_fields():
     return {'inventory': INVENTORY_FIELDS,
@@ -873,31 +874,51 @@ async def stock_levels(item):
     return result
 
 @storage_manager.post("/update_stock")
-async def update_stock(action: Annotated[str, Form()],
-                 delta: Annotated[int, Form()],
-                 stock_item: Annotated[str, Form()],
-                 location: Annotated[str, Form()],
-                 existing: Annotated[int, Form()],
-                 referring_page: Annotated[str, Form()],
-                 ):
+async def update_stock(
+        request: Request
+        # action: Annotated[str, Form()],
+        # delta: Annotated[int, Form()],
+        # stock_item: Annotated[str, Form()],
+        # location: Annotated[str, Form()],
+        # existing: Annotated[int, Form()],
+        # referring_page: Annotated[str, Form()],
+):
     """Update the records of a stock type stored in a location."""
+    form = dict(await request.form())
+    print("update_stock form")
+    for k, v in form.items():
+        print("  ", k, "is", v)
+    print("end of form")
+    action = form['action']
+    delta = int(form['delta'])
     selling = action.startswith("£")
     delta = delta * (-1 if (action[0] == '-' or selling) else 1)
-    location = lookup(location)['Barcode']
+    location = lookup(form['location'])['Barcode']
+    stock_item = form['stock_item']
     data = stock_data()
-    if action == '=':
-        data.update_one({'Name': stock_item,
-                         'Location': location},
-                        {'$set': {'Quantity': delta}})
+    filter = {'Name': stock_item,
+              'Location': location}
+    if data.find_one(filter):
+        print("already got a stock row for name", stock_item, "and location", location)
+        if action == '=':
+            data.update_one(filter,
+                            {'$set': {'Quantity': delta}},
+                            upsert=True)
+        else:
+            data.update_one(filter,
+                            {'$inc': {'Quantity': delta}},
+                            upsert=True)
     else:
-        data.update_one({'Name': stock_item,
-                         'Location': location},
-                        {'$inc': {'Quantity': delta}})
+        print("no existing stock row for name", name, "and location", location)
+        r = data.insert_one(filter | {'Quantity': delta})
+        print("result", r)
     if selling:
         # TODO: possibly transfer item to user's ownership
         # TODO: possibly debit user's account on whiteboard 2.0
         pass
-    return {'update_stock_result': f"updated {stock_item} locations.{location}"}
+    return {'update_stock_result': f"updated {stock_item} locations.{location}",
+            # 'mongo result': mongo_result
+            }
 
 @storage_manager.get("/what/{pattern}")
 async def what(pattern):

@@ -20,6 +20,7 @@ from expressionive.expridioms import switchable_panel, wrap_box
 
 import web_auth
 
+# TODO: should we get these dynamically?
 # Where this server finds the API server, and the address at which
 # browsers reach this server.  Overridden by environment variables
 # when running in containers (see docker-compose.yaml).

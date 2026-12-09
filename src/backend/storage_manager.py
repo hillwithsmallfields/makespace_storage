@@ -48,6 +48,8 @@ MEMBER_ITEMS_BARCODE_BASE = "044000000000"
 # split the digits into member number (6 digits) and item number (4 digits):
 MEMBER_ITEMS_BARCODE_REGEXP = re.compile("^0?44([0-9]{6})([0-9]{4})$")
 
+# TODO: member numbers DB?  Or get the authorisation system to do all of that?
+
 def is_barcode(code):
     """Return whether a string looks like a barcode (rather than name).
     If an int is given, it is assumed to be a barcode."""

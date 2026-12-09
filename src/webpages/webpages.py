@@ -4,6 +4,7 @@
 
 import datetime
 from io import BytesIO
+import json
 import os
 import re
 import requests
@@ -291,6 +292,13 @@ def edit_supplies(descr, value, item_dict):
                    name=(name := just_name(descr)),
                    value=item_dict.get(name, ""))
 
+def location_selector(field_name, item_type):
+    return (T.select(name=field_name, id=field_name)[
+        [T.option(value=opt,
+                  # I have to not supply 'selected' at all, as selected=False doesn't work
+                  **({'selected': 'true'} if old_location_name==opt else {}))[opt]
+         for opt in get_json(f"/locations_for/{item_type}")['locations']]])
+
 def edit_location(descr, value, item_dict):
     """Make an edit form part for the location of an item.
     Only the locations in which that type of item can be stored are presented."""
@@ -304,11 +312,7 @@ def edit_location(descr, value, item_dict):
             if (name
                 and get_json(f"/attribute/{name}/Fixed")['Fixed']
                 and web_auth.current_user()['level'] != 'admin')
-            else (T.select(name=field_name, id=field_name)[
-                    [T.option(value=opt,
-                              # I have to not supply 'selected' at all, as selected=False doesn't work
-                              **({'selected': 'true'} if old_location_name==opt else {}))[opt]
-                     for opt in get_json(f"/locations_for/{item_type}")['locations']]]))
+            else location_selector(field_name, item_type))
 
 def edit_type(descr, value, item_dict):
     # For now, it's the same result as not having an edit handler, but
@@ -476,12 +480,12 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
         else:
             existing = {}
     return T.div[
-        T.form(action="/new_type", method='post')[
+        T.form(action="/update/type", method='post')[
             T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='type_name')["Type name"]],
                          T.td[T.input(type='text', name='type_name', id='type_name', value=item_name)]],
                          T.tr[T.td(class_='attr_table_label')[T.label(for_='parent_type')["Parent type:"]],
                          T.td[type_selector(name='parent_type', old_value=existing.get('parent') if existing else None)]],
-                         (extra_form_fields(keys_except(existing.keys(), ['Name', 'parent']), existing)
+                         (extra_form_fields(keys_except(existing.keys(), ['Name', 'Parent']), existing)
                      if get_existing or existing
                      else None)],
         T.button(type='submit')["Update type" if get_existing or existing else "Create type"]]]
@@ -498,18 +502,26 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True)
                 T.tr[T.td[T.label(for_='type_name')["Type name:"]],
                      T.td[type_selector(name='type_name', kind='stock-', extra=["New stock type"])]],
                 T.tr[T.td[T.label(for_='new_stock_type')["New stock type"]],
-                     T.td[T.input(type='text', name='new_stock_type', value="")]]],
+                     T.td[T.input(type='text', name='new_stock_type', value="")]],
+                T.tr[T.td[T.label(for_='location')["Location:"]],
+                     T.td[location_selector(field_name='location', item_type='any')]],
+                T.tr[T.td[T.label(for_='quantity')["Quantity:"]],
+                     T.td[T.input(name='quantity', value="1")]]],
         T.button(type='submit')["Link stock type"]]]
 
 @app.route("/link_stock_type", methods=['post'])
 def link_stock_type():
     """Receiver for stock type linking."""
-    barcode = request.form.get('Barcode')
+    barcode = request.form.get('barcode')
     type_name = request.form.get("type_name")
+    location = request.form.get("location")
+    quantity = int(request.form.get("quantity"))
     new_stock_type = request.form.get("new_stock_type")
     stock_type = new_stock_type if type_name == "New stock type" else type_name
     result = post_form("/link_stock_type",
                        params={'barcode': barcode,
+                               'location': location,
+                               'quantity': quantity,
                                'type_name': stock_type})
     return titled_page(
         "Stock type link confirmation",
@@ -518,7 +530,7 @@ def link_stock_type():
              " is now linked to stock type ",
              T.a(href=f"/stock/{stock_type}")[stock_type], "."],
          T.h2["Returned value"],
-         T.pre[str(result)]])
+         T.pre[json.dumps(result, indent=4)]])
 
 @app.route("/new/<hint>/<item>")
 def create_something_page(hint, item):
@@ -552,13 +564,13 @@ def create_something_page(hint, item):
                                initial=hint or 'inventory')],
         body_params={'onload': f"select_version('creator_switcher', '{hint or inventory}');"})
 
-@app.route("/new/type", methods=['post'])
-def new_type():
+@app.route("/update/type", methods=['post'])
+def update_type():
     params = dict(request.form.items())
-    j = post_form("/new_type", params=params)
-    return titled_page("Created type",
-                       [top_heading("Created type " + params['type_name']),
-                        T.p["Created type with result ", str(j)]])
+    j = post_form("/update_type", params=params)
+    return titled_page("Updated type",
+                       [top_heading("Updated type " + params['type_name']),
+                        T.p["Updated type with result:", T.pre[json.dumps(j, indent=4)]]])
 
 # @app.route("/new/stock", methods=['post'])
 # def new_stock():
@@ -577,7 +589,7 @@ def new_inventory():
     j = post_form("/new_inventory", params={'item_name': item_name, 'item_type': item_type, 'Barcode': barcode})
     return titled_page("Creating inventory",
                        [top_heading("Creating inventory"),
-                        T.p["Creating inventory with result ", str(j)]])
+                        T.p["Creating inventory with result:", T.pre[json.dumps(j, indent=4)]]])
 
 @app.route("/new/member_property", methods=['post'])
 def new_member_property():
@@ -585,7 +597,7 @@ def new_member_property():
     j = post_form("/new_member_property", params={'Barcode': request.form.get('Barcode')})
     return titled_page("Created member property record",
                        [top_heading("Created member property record"),
-                        T.p["Creating member property with result ", str(j)]])
+                        T.p["Creating member property with result:", T.pre[json.dumps(j, indent=4)]]])
 
 def get_subtypes(ty):
     return [st for st in get_json(f"/subtypes/{ty}") if st != ty]
@@ -703,24 +715,34 @@ def add_stock_table(page, item, levels=None):
     """Add to a page a table describing the stock held in this location."""
     editable = logged_in()
     selling_on_price = get_json(f"/attribute/{item}/Selling_on_price")['Selling_on_price']
-    page.append(T.table[
-        T.tr[T.th["Location"], T.th["Quantity"], T.th["Adjust by"] if editable else None],
-        [[T.tr[
-            T.td(class_="stock_item attr_table_label")[
-                location_text(location) if location else T.span(class_="please_add")["Please set a location"]],
-            T.td[str(count)],
-            None if not editable else T.td[T.form(action="/update_stock", method='post')[
-                T.input(type='text', name='delta', value="1"),
-                T.input(type='submit', name='action', value='-'),
-                T.input(type='submit', name='action', value='='),
-                T.input(type='submit', name='action', value='+'),
-                T.input(type='submit', name='action', value=f'£{selling_on_price}') if selling_on_price else None,
-                T.input(type='hidden', name='referring_page', value=request.url),
-                T.input(type='hidden', name='stock_item', value=item),
-                T.input(type='hidden', name='Location', value=location),
-                T.input(type='hidden', name='existing', value=str(count)),
-            ]], T.span(class_='price')[str(selling_on_price)] if selling_on_price else None]
-          for location, count in (levels or get_json(f"/stock_levels/{item}"))['levels'].items()]]])
+    if not levels:
+        levels = get_json(f"/stock_levels/{item}")['levels']
+    if len(levels) > 0:
+        page.append(T.table[
+            T.tr[T.th["Location"], T.th["Quantity"], T.th["Adjust by"] if editable else None],
+            [[T.tr[
+                T.td(class_="stock_item attr_table_label")[
+                    location_text(location) if location else T.span(class_="please_add")["Please set a location"]],
+                T.td[str(count)],
+                None if not editable else T.td[T.form(action="/update_stock", method='post')[
+                    T.input(type='text', name='delta', value="1"),
+                    T.input(type='submit', name='action', value='-'),
+                    T.input(type='submit', name='action', value='='),
+                    T.input(type='submit', name='action', value='+'),
+                    T.input(type='submit', name='action', value=f'£{selling_on_price}') if selling_on_price else None,
+                    T.input(type='hidden', name='referring_page', value=request.url),
+                    T.input(type='hidden', name='stock_item', value=item),
+                    T.input(type='hidden', name='location', value=location),
+                    T.input(type='hidden', name='existing', value=str(count)),
+                ]], T.span(class_='price')[str(selling_on_price)] if selling_on_price else None]
+              for location, count in levels.items()]]])
+    page.append(T.div[
+        T.h2["Add new storage location for ", item],
+        T.form[T.table[T.tr[T.td[T.label(for_='location')["Location"]],
+                            T.td[location_selector(field_name='location', item_type=item)]],
+                       T.tr[T.td[T.label(for_='quantity')["Quantity"]],
+                            T.td[T.input(type='text', value='1')]]],
+            T.button(type='submit')["Store stock item"]]])
 
 def add_details_panels(page, item_name, kind='inventory'):
     """Add to an item's page a switchable panel set for displaying or editing details of that item."""
@@ -851,7 +873,7 @@ def stock_item_home(stocktype):
         return titled_page(stocktype, [top_heading("No such stock: " + stocktype),
                                        T.p["Stock type ", stocktype , " not found"]])
     page = [T.div[top_heading("Stock: " + stocktype)]]
-    add_stock_table(page, stocktype, levels=data)
+    add_stock_table(page, stocktype, levels=data['levels'])
     return titled_page(stocktype, page)
 
 ITEM_HOME_DISPATCH = {

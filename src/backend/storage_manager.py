@@ -735,9 +735,9 @@ async def new_member_property(request: Request):
 #             'item_name': item_name,
 #             'item_type': item_type}
 
-@storage_manager.post("/new_type")
-async def new_type(request: Request):
-    """Add a new type (for inventory items)."""
+@storage_manager.post("/update/type")
+async def update_type(request: Request):
+    """Update a type (for inventory items)."""
     form = await request.form()
     type_name = form['type_name']
     r = types_data().update_one({'Name': type_name},
@@ -756,9 +756,22 @@ async def link_stock_type(request: Request):
         print("  stock linking field", k, "is", v)
     barcode = fields['barcode']
     type_name = fields['type_name']
+    location = fields.get('location')
+    quantity = int(fields['quantity'])
     r = stock_types_data().update_one({'Barcode': barcode},
                                       {'$set': {'Name': type_name}},
                                       upsert=True)
+    data = stock_data()
+    if location:
+        if data.find_one({'Name': type_name,
+                          'Location': location}):
+            data.update_one({'Name': type_name,
+                             'Location': location},
+                            {'$inc': {'Quantity': quantity}})
+        else:
+            data.update_one({'Name': type_name,
+                             'Location': location},
+                            {'$set': {'Quantity': quantity}})
     return {'linked': "inventory item",
             'result': str(r),
             'Barcode': barcode,

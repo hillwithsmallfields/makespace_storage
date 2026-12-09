@@ -90,7 +90,37 @@ def test_account_without_storage_role_cannot_post(client):
     assert client.post("/move", headers={"Origin": WEB}).status_code == 403
 
 
-def test_login_redirects_to_keycloak_with_pkce(client):
+@pytest.fixture
+def keycloak_up(monkeypatch):
+    monkeypatch.setattr(web_auth, "keycloak_ready", lambda: True)
+
+
+def test_login_while_keycloak_starting_shows_retry_page(client, monkeypatch):
+    def refused(url, **kwargs):
+        assert url == "http://keycloak:8080/realms/makespace/.well-known/openid-configuration"
+        raise web_auth.requests.ConnectionError("connection refused")
+    monkeypatch.setattr(web_auth.requests, "get", refused)
+    response = client.get("/login?next=/item/Kettle")
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "10"
+    page = response.get_data(as_text=True)
+    assert "still starting" in page
+    assert 'http-equiv="refresh" content="10;url=/login?next=/item/Kettle"' in page
+    assert 'href="/item/Kettle"' in page
+    with client.session_transaction() as session:
+        assert "after_login" not in session
+
+
+def test_keycloak_ready_check(monkeypatch):
+    class Response:
+        status_code = 404          # Keycloak up, but realm not imported yet
+    monkeypatch.setattr(web_auth.requests, "get", lambda url, **kwargs: Response())
+    assert not web_auth.keycloak_ready()
+    Response.status_code = 200
+    assert web_auth.keycloak_ready()
+
+
+def test_login_redirects_to_keycloak_with_pkce(client, keycloak_up):
     response = client.get("/login?next=/item/Kettle")
     location = urlsplit(response.headers["Location"])
     assert f"{location.scheme}://{location.netloc}" == KEYCLOAK

@@ -572,7 +572,7 @@ def new_type():
 def new_inventory():
     item_name = request.form.get('item_name')
     item_type = request.form.get('item_type')
-    barcode = request.form.get('Barcode')
+    barcode = request.form.get('barcode')
     # TODO: add whatever fields are present
     j = post_form("/new_inventory", params={'item_name': item_name, 'item_type': item_type, 'Barcode': barcode})
     return titled_page("Creating inventory",
@@ -860,9 +860,9 @@ ITEM_HOME_DISPATCH = {
     'type': lambda item, _api_res: type_item_home(item),
     'stock': lambda item, _api_res: stock_item_home(item),
     'unknown': search_results_or_create,
-    'new_inventory': lambda _item, api_res: redirect(f"/new/inventory/{api_res['Barcode']}"),
-    'new_member_property': lambda _item, api_res: redirect(f"/new/member_property{api_res['Barcode']}"),
-    'new_stock': lambda _item, api_res: redirect(f"/new/stockcode/{api_res['Barcode']}"),
+    'new_inventory': lambda _item, api_res: redirect(f"/new/inventory/{api_res['barcode']}"),
+    'new_member_property': lambda _item, api_res: redirect(f"/new/member_property{api_res['barcode']}"),
+    'new_stock': lambda _item, api_res: redirect(f"/new/stockcode/{api_res['barcode']}"),
 }
 
 @app.route("/<item>")

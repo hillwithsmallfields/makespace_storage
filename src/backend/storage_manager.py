@@ -220,13 +220,13 @@ def members_property_data():
     """Get the members' property collection from the database.
 
     Each row must define:
-    - barcode
-    - location
-    - date of arrival
+    - Barcode
+    - Location
+    - Date of arrival
 
     It is helpful if it also defines:
-    - name
-    - description
+    - Name
+    - Description
 
     Any other fields may be given too.
     """
@@ -314,9 +314,9 @@ def lookup(name_or_barcode):
                                            else 'stock')))
         if (found := stock_types_data().find_one({'Barcode': name_or_barcode})):
             return mark_kind(found, 'stocktype')
-        print("did not find barcode", barcode)
+        print("did not find barcode", barcode, "inventory:", is_inv, "memprop:", is_memprop)
         return {'kind': 'new_inventory' if is_inv else ('new_member_property' if is_memprop else 'new_stock'),
-                'Barcode': int(barcode)}
+                'barcode': int(barcode)}
     if (item := inventory_data().find_one({'Name': name_or_barcode})):
         print("looked up name in inventory and got", item)
         return mark_kind(item, 'inventory')
@@ -365,7 +365,7 @@ def locations_for(typename):
     """Return the names of locations that a given type of item may be stored in.
     Uses the 'fits' column of the types database, which is a semicolon-separated list of location types."""
     fitting_location_types = [loctype.strip()
-                              for loctype in (type_attribute(typename or 'unspecified', 'fits', default="").split(';')) or []]
+                              for loctype in (type_attribute(typename or 'unspecified', 'Fits', default="").split(';')) or []]
     return {'location_types': fitting_location_types,
             'locations': [item['Name']
                           for item in inventory_data().find({})
@@ -535,7 +535,7 @@ async def load_types(request: Request, user: auth.AdminUser):
 @storage_manager.get("/dump-types")
 async def dump_types_data():
     """Return the database types as CSV text."""
-    return dump_table(types_data(), left_keys=['Name', 'parent'])
+    return dump_table(types_data(), left_keys=['Name', 'Parent'])
 
 @storage_manager.post("/empty-types")
 async def empty_types():
@@ -639,7 +639,7 @@ async def top_level_types():
     This is the types that have no parent type."""
     types = list(types_data().find(
         # this stopped working, I'm not sure why; I've replaced it with the filter below
-        # {'parent': ""}
+        # {'Parent': ""}
         {}
     ))
     return {'types': [t['Name'] for t in types if not t.get('Parent')]}
@@ -733,7 +733,7 @@ async def new_type(request: Request):
     form = await request.form()
     type_name = form['type_name']
     r = types_data().update_one({'Name': type_name},
-                                {'$set': {'parent': form['parent_type'],
+                                {'$set': {'Parent': form['parent_type'],
                                           'Name': type_name}},
                                 upsert=True)
     return {'created': "type",
@@ -781,8 +781,9 @@ async def item_home(item, request: Request):
     if item_dict['kind'] == 'Type':
         return {'name': item_dict['Name'],
                 'kind': 'type'}
+    print("making new or unknown response from", item_dict)
     return ({'kind': item_dict['kind'],
-             'barcode': item_dict['Barcode']}
+             'barcode': item_dict['barcode']}
             if item_dict['kind'].startswith('new_')
             else {'name': item_dict['Name'],
                   'type': item_dict.get('Type', 'unknown'),
@@ -891,7 +892,7 @@ def parent_type_list(ty):
     typedefs = by_name(types_data())
     result = [ty]
     while True:
-        ty = typedefs.get(ty, {}).get('parent', None)
+        ty = typedefs.get(ty, {}).get('Parent', None)
         if ty:
             result.append(ty)
         else:
@@ -913,7 +914,7 @@ def subtypes_set(top):
     while True:
         how_many = len(result)
         for name, type_details in all_types.items():
-            if 'parent' in type_details and type_details['parent'] in result:
+            if 'Parent' in type_details and type_details['Parent'] in result:
                 result.add(type_details['Name'])
         if len(result) == how_many:
             break
@@ -922,7 +923,7 @@ def subtypes_set(top):
 @storage_manager.get("/subtypes/{type_name}")
 async def subtypes(type_name):
     """Return the subtypes of a given type."""
-    return list(subtypes_set(type_name))
+    return sorted(subtypes_set(type_name))
 
 @storage_manager.get("/parent_types/{type_name}")
 async def parent_types(type_name):
@@ -945,11 +946,11 @@ async def details(item):
         return None
     loc = full_location(item)
     result = {'kind': item['kind'],
-              'Name': item.get('Name', ""),
-              'Barcode': item['Barcode'],
-              'description': item.get('description'),
+              'name': item.get('Name', ""),
+              'barcode': item['Barcode'],
+              'description': item.get('Description'),
               'nest': loc,
-              'Location': location_string(loc),
+              'location': location_string(loc),
               'details': tidy_dictionary(item)}
     if 'Type' in item:
         result['types'] = hierarchical_type(item)
@@ -964,7 +965,7 @@ def type_attribute(typename, attr, all_types=None, default=None):
             return default
         if (value := all_types[typename].get(attr)):
             return value
-        if not (typename := all_types[typename].get('parent')):
+        if not (typename := all_types[typename].get('Parent')):
             return default
 
 def attribute_provenance_type(typename, attr, all_types=None, default=None):
@@ -976,7 +977,7 @@ def attribute_provenance_type(typename, attr, all_types=None, default=None):
             return default
         if (value := all_types[typename].get(attr)):
             return typename
-        if not (typename := all_types[typename].get('parent')):
+        if not (typename := all_types[typename].get('Parent')):
             return default
 
 def item_attribute(item, attr, local_only=None):
@@ -989,7 +990,7 @@ def item_attribute(item, attr, local_only=None):
     if local_only:
         return None
     all_types = by_name(types_data())
-    key = 'Name' if item_dict['kind'] == 'Type' else 'Type'
+    key = 'Name' if item_dict['kind'] == 'type' else 'Type'
     try:
         if item_dict[key] in all_types:
             return type_attribute(item_dict[key], attr, all_types=all_types)
@@ -1008,7 +1009,7 @@ def item_provenance(item, attr, local_only=None):
     if local_only:
         return None
     all_types = by_name(types_data())
-    key = 'Name' if item_dict['kind'] == 'Type' else 'Type'
+    key = 'Name' if item_dict['kind'] == 'type' else 'Type'
     try:
         if item_dict[key] in all_types:
             return attribute_provenance_type(item_dict[key], attr, all_types=all_types)

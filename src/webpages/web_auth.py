@@ -39,6 +39,7 @@ import requests
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.flask_client import OAuth
 from flask import Flask, abort, redirect, request, session
+from markupsafe import escape
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,12 @@ def _oidc(base: str, endpoint: str) -> str:
 
 
 TOKEN_URL = _oidc(INTERNAL_URL, "token")
+DISCOVERY_URL = f"{INTERNAL_URL}/realms/{REALM}/.well-known/openid-configuration"
+
+# How long to wait for Keycloak to answer the "are you up?" check, and
+# how often the "still starting" page tries again.
+READY_CHECK_TIMEOUT_SECONDS = 3
+STARTING_PAGE_RETRY_SECONDS = 10
 LOGOUT_URL = _oidc(INTERNAL_URL, "logout")
 
 oauth = OAuth()
@@ -155,6 +162,38 @@ def api_headers() -> dict[str, str]:
     return {'Authorization': f"Bearer {token}"} if token else {}
 
 
+def keycloak_ready() -> bool:
+    """Whether Keycloak is answering for our realm.
+
+    Keycloak takes a minute or two to start, much longer than this
+    server, so just after the system starts, a login link could send
+    people to a page that isn't there yet."""
+    try:
+        return requests.get(DISCOVERY_URL, timeout=READY_CHECK_TIMEOUT_SECONDS).status_code == 200
+    except requests.RequestException:
+        return False
+
+
+def _still_starting_page(back: str):
+    """A page that says the login service isn't ready, and retries by itself."""
+    retry = escape(request.full_path.rstrip("?"))
+    back = escape(back)
+    body = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="refresh" content="{STARTING_PAGE_RETRY_SECONDS};url={retry}">
+<title>Login service starting</title>
+<link rel="stylesheet" href="/static/storage_manager.css"></head>
+<body><h1>The login service is still starting</h1>
+<p>This usually takes a minute or two after the storage system has been
+restarted.  This page will try again every {STARTING_PAGE_RETRY_SECONDS} seconds, and take you
+to the login page once it is ready.</p>
+<p><a href="{retry}">Try again now</a> or <a href="{back}">go back</a>
+(you can look things up without logging in).</p>
+</body></html>"""
+    return body, 503, {"Retry-After": str(STARTING_PAGE_RETRY_SECONDS),
+                       "Content-Type": "text/html; charset=utf-8"}
+
+
 def _safe_next(target: Optional[str]) -> str:
     """Only allow redirects back into this site, to avoid open redirects."""
     if not target:
@@ -209,7 +248,10 @@ def init_app(app: Flask, web_url: str) -> None:
     def login():
         if not enabled():
             abort(503, "Logging in is not configured on this server")
-        session['after_login'] = _safe_next(request.args.get('next') or request.referrer)
+        after_login = _safe_next(request.args.get('next') or request.referrer)
+        if not keycloak_ready():
+            return _still_starting_page(after_login)
+        session['after_login'] = after_login
         return oauth.keycloak.authorize_redirect(f"{web_url}/auth/callback")
 
     @app.route("/auth/callback")

@@ -446,6 +446,7 @@ def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     extra_fields = get_json("/suggested_fields")['inventory']
     extra_fields_query = fields_query(extra_fields)
     return T.div[T.form(action="/update/inventory_item", method='post')[
+        T.input(type='hidden', name='referring_page', value=request.url),
         T.table[
             # T.tr[T.td(class_='attr_table_label')[T.label(for_='Barcode')["Barcode:"]],
             #      T.td[T.input(type='text', name='Barcode', value=str(barcode))]],
@@ -472,6 +473,7 @@ def update():
 def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     extra_fields = get_json("/suggested_fields")['member_property']
     return T.div[T.form(action="/update/member_property", method='post')[
+        T.input(type='hidden', name='referring_page', value=request.url),
         T.table[
             # T.tr[T.td(class_='attr_table_label')[T.label(for_='Barcode')["Barcode:"]],
             #      T.td[T.input(type='text', name='Barcode', value=str(barcode))]],
@@ -486,6 +488,7 @@ def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=Tr
 def stock_type_create_or_edit_form(item_name="", get_existing=True):
     extra_fields = get_json("/suggested_fields")['stock']
     return T.div[T.form(action="/new_stock_item", method='post')[
+        T.input(type='hidden', name='referring_page', value=request.url),
         T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='item_name')["Stock type name"]],
                      T.td[T.input(type='text', name='item_name', value=item_name)]],
                 extra_form_fields(get_json("/suggested_fields")['stock'],
@@ -513,6 +516,7 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
             existing = {}
     return T.div[
         T.form(action="/update/type", method='post')[
+            T.input(type='hidden', name='referring_page', value=request.url),
             T.table[
                 extra_form_fields(existing.keys(), existing)
                 # T.tr[T.td(class_='attr_table_label')[T.label(for_='type_name')["Type name"]],
@@ -532,6 +536,7 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True)
             """because there may be multiple barcodes for each stock type.""",
             """This form is to link a new barcode to an existing or new stock type."""],
         T.form(action="/link_stock_type", method='post')[
+        T.input(type='hidden', name='referring_page', value=request.url),
         T.table[T.tr[T.td[T.label(for_='barcode')["Barcode:"]],
                      T.td[T.input(type='text', name='barcode', value=str(barcode))]],
                 T.tr[T.td[T.label(for_='type_name')["Type name:"]],

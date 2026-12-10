@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import re
+import random
 import urllib
 
 from typing import Annotated, Any
@@ -681,6 +682,10 @@ async def update_inventory_item(request: Request):
         """The argument names are capitalised because we get them directly from a data row,
         and the table column names are capitalised."""
         try:
+            if not is_barcode(Barcode):
+                if not kwargs.get('Name'):
+                    kwargs['Name'] = Barcode
+                Barcode = int("042%5d00000" % random.randint(0, 99999))
             r = inventory_data().update_one({'Barcode': int(Barcode)},
                                             {'$set': filter_empties(convert_dict_entries(kwargs))},
                                             upsert=True)

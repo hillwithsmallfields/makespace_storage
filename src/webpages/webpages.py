@@ -35,6 +35,7 @@ web_auth.init_app(app, WEB)
 
 NETWORK_TIMEOUT = None
 
+LOGO_URL = "https://makespace.github.io/Branding/assets/Logos/makespace_logo.svg"
 FIELDS_REFERENCE = "https://github.com/hillwithsmallfields/makespace_storage/blob/trunk/doc/fields.md"
 
 # CORS(app, origins=[WEB+"/*", API+"/*"])
@@ -60,13 +61,15 @@ def logged_in():
     return web_auth.current_user() is not None
 
 def top_heading(text, **kwargs):
-    return T.h1(**kwargs)[T.a(href="https://web.makespace.org/")[T.img(height="25", src="https://makespace.github.io/Branding/assets/Logos/makespace_logo.svg")],
-                          T.span(class_='boxed')[T.a(href="/")[T.img(height="25", src="https://makespace.github.io/Branding/assets/Logos/makespace_logo.svg")]],
-                          text]
+    return T.h1(**kwargs)[
+        T.a(href="https://web.makespace.org/")[T.img(height="25", src=LOGO_URL)],
+        T.span(class_='boxed')[T.a(href="/")[T.img(height="25", src=LOGO_URL)]],
+        text]
 
 def quick_form(current_item=None,
                previous_destination=None,
                item_page=False):
+    """Return the quick access search form that goes at the top of each page."""
     return T.div(class_='quick_form')[
         login_status(),
         T.div(class_='finder')[
@@ -139,14 +142,16 @@ def post_json(path, params=None):
     response = requests.post(f"{API}{path}", json=params or {}, headers=web_auth.api_headers(), timeout=NETWORK_TIMEOUT)
     if response.status_code == 200:
         return response.json()
-    raise requests.exceptions.HTTPError(f"Could not post {path}: {response.status_code} with params {params}; response is {response.content}")
+    raise requests.exceptions.HTTPError(
+        f"Could not post {path}: {response.status_code} with params {params}; response is {response.content}")
 
 def post_form(path, params=None):
     """Post JSON to the API server."""
     response = requests.post(f"{API}{path}", data=params or {}, headers=web_auth.api_headers(), timeout=NETWORK_TIMEOUT)
     if response.status_code == 200:
         return response.json()
-    raise requests.exceptions.HTTPError(f"Could not post {path}: {response.status_code} with params {params}; response is {response.content}")
+    raise requests.exceptions.HTTPError(
+        f"Could not post {path}: {response.status_code} with params {params}; response is {response.content}")
 
 def get_attribute(item, attribute, local_only=False, default=None):
     """Get an attribute of an item from the API."""
@@ -253,13 +258,13 @@ def just_names(names):
     """Like `just_name` but for a list of names."""
     return [just_name(name) for name in names]
 
+def item_name(item):
+    return get_json(f"/attribute/{item}/Name")['Name'] if item else "The world"
+
 def supplies_value(descr, value, item_dict):
     """Return a displayable form of a semicolon-separated list of supplies names."""
     return [T.a(href=f"/item/{si}")[si]
             for si in [s.strip() for s in value.split(';')]]
-
-def item_name(item):
-    return get_json(f"/attribute/{item}/Name")['Name'] if item else "The world"
 
 def location_value(descr, value, item_dict):
     # For now, it's the same result as not having a display handler,
@@ -367,11 +372,12 @@ def linked_value(descr, value, item_dict):
                   if name+"_URL" in item_dict
                   else value))
 
-def provenance_value(descr, provenance):
-    """Return a provenance string for a descriptor."""
+def provenance_value(descr, provenances_dict):
+    """Return a provenance string for a descriptor.
+    The second argument is a dictionary binding attribute names to their defining types."""
     name = just_name(descr)
     return ([" (defined in ", T.a(href=f"/type/{prov}")[prov], ")"]
-            if ((prov := provenance.get(name)) and prov != 'item')
+            if ((prov := provenances_dict.get(name)) and prov != 'item')
             else None)
 
 def extra_form_fields(fieldnames, values_dict, provenance=None):
@@ -380,6 +386,7 @@ def extra_form_fields(fieldnames, values_dict, provenance=None):
     if provenance is None:
         provenance = {}
     return [[T.tr[T.td(class_='attr_table_label')[name_text(descr, FIELDS_REFERENCE)],
+                  # TODO: use the label= argument
                    T.td[EDIT_HANDLERS[descr[2]](descr, values_dict.get(just_name(descr), ""), values_dict)
                          if isinstance(descr, list) and len(descr) >= 3
                          else T.input(type='text',
@@ -419,36 +426,61 @@ def type_selector(name='item_type', kind='inventory-', old_value=None, extra=[])
 def fields_query(fields):
     return ';'.join(just_name(f) for f in fields)
 
+def tabular_form(action, method, button_text, fields, omit=None, extras=None):
+    # TODO: merge with extra_form_fields
+    if omit is None:
+        omit = set()
+    if extras is None:
+        extras = []
+    return T.div[T.form(action=action, method=method)[
+        T.table[[
+                T.tr[T.td(class_='attr_table_label')[T.label(for_=labelkey)[label]],
+                     T.td[T.input(name=labelkey, type=text)]
+                     ]
+                for label in fields
+                if (labelkey := label.lower().replace(' ', '_')) not in omit
+            ] + extras],
+        T.button(type='submit')[button_text]]]
+
 def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     extra_fields = get_json("/suggested_fields")['inventory']
     extra_fields_query = fields_query(extra_fields)
-    return T.div[T.form(action="/new_inventory", method='post')[
-        T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='Barcode')["Barcode:"]],
-                     T.td[T.input(type='text', name='Barcode', value=str(barcode))]],
-                T.tr[T.td(class_='attr_table_label')[T.label(for_='item_name')["Item name:"]],
-                     T.td[T.input(type='text', name='item_name', value=item_name)]],
-                T.tr[T.td(class_='attr_table_label')[T.label(for_='item_type')["Item type:"]],
-                     T.td[type_selector()]],
-                extra_form_fields(extra_fields,
-                                  (get_json(f"/attributes/{item_name}/{extra_fields_query}")
-                                   if get_existing
-                                   else {}),
-                                  provenance=(get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}")
-                                              if item_name
-                                              else {}))],
+    return T.div[T.form(action="/update/inventory_item", method='post')[
+        T.table[
+            # T.tr[T.td(class_='attr_table_label')[T.label(for_='Barcode')["Barcode:"]],
+            #      T.td[T.input(type='text', name='Barcode', value=str(barcode))]],
+            # T.tr[T.td(class_='attr_table_label')[T.label(for_='item_name')["Item name:"]],
+            #      T.td[T.input(type='text', name='item_name', value=item_name)]],
+            # T.tr[T.td(class_='attr_table_label')[T.label(for_='item_type')["Item type:"]],
+            #      T.td[type_selector()]],
+            extra_form_fields(extra_fields,
+                              (get_json(f"/attributes/{item_name}/{extra_fields_query}")
+                               if get_existing
+                               else {}),
+                              provenance=(get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}")
+                                          if item_name
+                                          else {}))],
         T.button(type='submit')["Update inventory item" if get_existing else "Create inventory item"]]]
+
+@app.route("/update/inventory_item", methods=['post'])
+def update():
+    """Receiver address for inventory_create_or_edit_form."""
+    post_form("/update/inventory_item", params={
+        k: v for k, v in request.form.items() if (v and k != 'referring_page')})
+    return redirect(request.form.get('referring_page'))
 
 def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     extra_fields = get_json("/suggested_fields")['member_property']
-    return T.div[T.form(action="/new_member_property", method='post')[
-        T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='Barcode')["Barcode:"]],
-                     T.td[T.input(type='text', name='Barcode', value=str(barcode))]],
-                T.tr[T.td(class_='attr_table_label')[T.label(for_='item_number')["Your item number:"]],
-                     T.td[T.input(type='text', name='item_number')]],
-                extra_form_fields(extra_fields,
-                                  (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
-                           if get_existing
-                           else {}))],
+    return T.div[T.form(action="/update/member_property", method='post')[
+        T.table[
+            # T.tr[T.td(class_='attr_table_label')[T.label(for_='Barcode')["Barcode:"]],
+            #      T.td[T.input(type='text', name='Barcode', value=str(barcode))]],
+            # T.tr[T.td(class_='attr_table_label')[T.label(for_='item_number')["Your item number:"]],
+            #      T.td[T.input(type='text', name='item_number')]],
+            extra_form_fields(extra_fields,
+                              (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
+                               if get_existing
+                               else {}))],
         T.button(type='submit')["Update member property item" if get_existing else "Create member property item"]]]
 
 def stock_type_create_or_edit_form(item_name="", get_existing=True):
@@ -481,21 +513,24 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
             existing = {}
     return T.div[
         T.form(action="/update/type", method='post')[
-            T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='type_name')["Type name"]],
-                         T.td[T.input(type='text', name='type_name', id='type_name', value=item_name)]],
-                         T.tr[T.td(class_='attr_table_label')[T.label(for_='parent_type')["Parent type:"]],
-                         T.td[type_selector(name='parent_type', old_value=existing.get('parent') if existing else None)]],
-                         (extra_form_fields(keys_except(existing.keys(), ['Name', 'Parent']), existing)
-                     if get_existing or existing
-                     else None)],
-        T.button(type='submit')["Update type" if get_existing or existing else "Create type"]]]
+            T.table[
+                extra_form_fields(existing.keys(), existing)
+                # T.tr[T.td(class_='attr_table_label')[T.label(for_='type_name')["Type name"]],
+                #      T.td[T.input(type='text', name='type_name', id='type_name', value=item_name)]],
+                # T.tr[T.td(class_='attr_table_label')[T.label(for_='parent_type')["Parent type:"]],
+                #      T.td[type_selector(name='parent_type', old_value=existing.get('parent') if existing else None)]],
+                # (
+                #  if get_existing or existing
+                #  else None)
+            ],
+            T.button(type='submit')["Update type" if get_existing or existing else "Create type"]]]
 
 def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True):
     """Return a form to link a barcode to a stock type."""
     return T.div[
         T.p["""Stock items are known by their stock type name, and not by barcode, """,
             """because there may be multiple barcodes for each stock type.""",
-            """This form is to link a new barcode to an existing stock type."""],
+            """This form is to link a new barcode to an existing or new stock type."""],
         T.form(action="/link_stock_type", method='post')[
         T.table[T.tr[T.td[T.label(for_='barcode')["Barcode:"]],
                      T.td[T.input(type='text', name='barcode', value=str(barcode))]],
@@ -508,6 +543,10 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True)
                 T.tr[T.td[T.label(for_='quantity')["Quantity:"]],
                      T.td[T.input(name='quantity', value="1")]]],
         T.button(type='submit')["Link stock type"]]]
+
+def show_json(structure):
+    """Return an expressionive structure representing some JSON."""
+    return T.pre[json.dumps(structure, indent=4)]
 
 @app.route("/link_stock_type", methods=['post'])
 def link_stock_type():
@@ -525,12 +564,12 @@ def link_stock_type():
                                'type_name': stock_type})
     return titled_page(
         "Stock type link confirmation",
-        [top_heading(f"Barcode {barcode} linked to stock type {stock_type}"),
-         T.p["Barcode ", str(barcode),
-             " is now linked to stock type ",
-             T.a(href=f"/stock/{stock_type}")[stock_type], "."],
-         T.h2["Returned value"],
-         T.pre[json.dumps(result, indent=4)]])
+        T.div()[top_heading(f"Barcode {barcode} linked to stock type {stock_type}"),
+                T.p["Barcode ", str(barcode),
+                    " is now linked to stock type ",
+                    T.a(href=f"/stock/{stock_type}")[stock_type], "."],
+                T.h2["Returned value"],
+                show_json(result)])
 
 @app.route("/new/<hint>/<item>")
 def create_something_page(hint, item):
@@ -567,10 +606,10 @@ def create_something_page(hint, item):
 @app.route("/update/type", methods=['post'])
 def update_type():
     params = dict(request.form.items())
-    j = post_form("/update_type", params=params)
+    j = post_form("/update/type", params=params)
     return titled_page("Updated type",
                        [top_heading("Updated type " + params['type_name']),
-                        T.p["Updated type with result:", T.pre[json.dumps(j, indent=4)]]])
+                        T.p["Updated type with result:", show_json(j)]])
 
 # @app.route("/new/stock", methods=['post'])
 # def new_stock():
@@ -586,18 +625,18 @@ def new_inventory():
     item_type = request.form.get('item_type')
     barcode = request.form.get('barcode')
     # TODO: add whatever fields are present
-    j = post_form("/new_inventory", params={'item_name': item_name, 'item_type': item_type, 'Barcode': barcode})
+    j = post_form("/new/inventory", params={'Name': item_name, 'Type': item_type, 'Barcode': barcode})
     return titled_page("Creating inventory",
                        [top_heading("Creating inventory"),
-                        T.p["Creating inventory with result:", T.pre[json.dumps(j, indent=4)]]])
+                        T.p["Creating inventory with result:", show_json(j)]])
 
-@app.route("/new/member_property", methods=['post'])
+@app.route("/update/member_property", methods=['post'])
 def new_member_property():
     # TODO: add whatever fields are present
-    j = post_form("/new_member_property", params={'Barcode': request.form.get('Barcode')})
+    j = post_form("/update/member_property", params={'Barcode': request.form.get('Barcode')})
     return titled_page("Created member property record",
                        [top_heading("Created member property record"),
-                        T.p["Creating member property with result:", T.pre[json.dumps(j, indent=4)]]])
+                        T.p["Creating member property with result:", show_json(j)]])
 
 def get_subtypes(ty):
     return [st for st in get_json(f"/subtypes/{ty}") if st != ty]
@@ -656,19 +695,7 @@ def describe():
                        [top_heading("Placeholder for a description page"),
                         T.p["Description will go here"]])
 
-@app.route("/update_inventory_item", methods=['post'])
-def update():
-    referring_page = request.form.get('referring_page')
-    # return titled_page("debug",
-    #                    [T.ul[[T.li[f"{k}: {v}"] for k, v in request.form.items() if v]]])
-    post_json("/update_inventory_item", params={
-        k: v
-        for k, v in request.form.items()
-        if (v
-            and k not in ['referring_page'])})
-    return redirect(referring_page)
-
-@app.route("/update_stock", methods=['post'])
+@app.route("/update/stock", methods=['post'])
 def update_stock():
     referring_page = request.form.get('referring_page')
     action = request.form.get('action')
@@ -676,7 +703,7 @@ def update_stock():
     stock_item = request.form.get('stock_item')
     location = request.form.get('location')
     existing = request.form.get('existing')
-    post_form("/update_stock", params={
+    post_form("/update/stock", params={
         'action': action,
         'delta': delta,
         'stock_item': stock_item,
@@ -724,7 +751,7 @@ def add_stock_table(page, item, levels=None):
                 T.td(class_="stock_item attr_table_label")[
                     location_text(location) if location else T.span(class_="please_add")["Please set a location"]],
                 T.td[str(count)],
-                None if not editable else T.td[T.form(action="/update_stock", method='post')[
+                None if not editable else T.td[T.form(action="/update/stock", method='post')[
                     T.input(type='text', name='delta', value="1"),
                     T.input(type='submit', name='action', value='-'),
                     T.input(type='submit', name='action', value='='),
@@ -738,7 +765,7 @@ def add_stock_table(page, item, levels=None):
               for location, count in levels.items()]]])
     page.append(T.div[
         T.h2["Add new storage location for ", item],
-        T.form(action="/update_stock", method='post')[
+        T.form(action="/update/stock", method='post')[
             T.input(type='hidden', name='referring_page', value=request.url),
             T.input(type='hidden', name='stock_item', value=item),
             T.input(type='hidden', name='action', value='+'),
@@ -766,7 +793,7 @@ def add_details_panels(page, item_name, kind='inventory'):
                                   panels={
                                       'display': display_fields,
                                       # TODO: can I integrate the following with inventory_create_or_edit_form?
-                                      'edit': T.form(action=f"/update_{kind}_item", method='post')[
+                                      'edit': T.form(action=f"/update/{kind}_item", method='post')[
                                           T.table[extra_form_fields(extra_fields, extra_values, provenance=provenance)],
                                           T.input(type='hidden', name='item_name', value=item_name),
                                           T.input(type='hidden', name='kind', value=kind),
@@ -824,16 +851,14 @@ def inventory_item_home(item, api_res=None):
     if api_res is None:
         api_res = get_json(f"/item/{item}")
     details = get_json(f"/details/{item}")
-    equipment_class = get_attribute(item, 'equipment class', default=None)
-    types = details.get('types')
     item_name = api_res['name']
     item_type = api_res['type']
     barcode = details['details']['Barcode']
-    contents = get_json(f"/contents/{item}")
-    location = details['nest']
     title = f"{item_name} ({item_type})"
-    summary = [item_name, " is an inventory item ", summarise_location(location), " of type ", T.a(href=f"/type/{item_type}")[item_type]]
-    if equipment_class:
+    summary = [item_name, " is an inventory item ",
+               summarise_location(details['nest']),
+               " of type ", T.a(href=f"/type/{item_type}")[item_type]]
+    if (equipment_class := get_attribute(item, 'Equipment_class', default=None)):
         summary.append([" and is ",
                         T.span(class_=equipment_class)[equipment_class, " equipment"]])
     summary.append(".")
@@ -845,6 +870,7 @@ def inventory_item_home(item, api_res=None):
         panels.append(T.div(class_='picture')[T.img(src=picture)])
     if (supplies := get_json(f"/supplies/{item_name}")):
         add_supplies_details(panels, supplies)
+    contents = get_json(f"/contents/{item}")
     if (inventory := contents['inventory']):
         panels.append(T.div(class_='contents')[
             T.h2["Inventory contents"],
@@ -858,7 +884,7 @@ def inventory_item_home(item, api_res=None):
                           T.table[[T.tr[T.td(class_="stock_item")[T.a(href=f"/stock/{dweller['Name']}")[dweller['Name']]],
                                         T.td[str(dweller['Quantity'])]]
                                 for dweller in stock_contents]]])
-    if types:
+    if (types := details.get('types')):
         panels.append(wrap_box(T.div[T.h2["Types"],
                                      T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{t}")[t]]] for t in types]]],
                                T.img(src=f"/barcode/{barcode}")))
@@ -919,6 +945,7 @@ def type_list(typename):
 
 @app.route("/<item>/details")
 def details(item):
+    """Return the details of an item."""
     return titled_page("Details",
                        [top_heading("Details"),
                         T.div["details of ", item, " will go here."]])

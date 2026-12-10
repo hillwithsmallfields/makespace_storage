@@ -87,10 +87,10 @@ INVENTORY_FIELDS = [
     ['Barcode', "*The barcode of the item."],
     ['Name', "*The name of the item"],
     ['Location', "*The immediately surrounding location of the item.", 'location'],
-    ["type", "*The type of the item", 'type'],
+    ["Type", "*The type of the item", 'type'],
     ["Supplies", "*Semicolon-separated list of stock type names of supplies.", 'supplies'],
     ["Picture", "*The URL of an image to display inline."],
-    ["equipment class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
+    ["Equipment_class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
     ["Description", "A short free-text description of the item."],
     ["Manufacturer", "The name of the manufacturer"],
     ["Manufacturer_URL", "This should be the home page of the manufacturer."],
@@ -101,7 +101,9 @@ INVENTORY_FIELDS = [
     ["Supplier_page", "The title for the page for this equipment at the company we bought it from."],
     ["Supplier_page_URL", "The supplier's page for this type of equipment."],
     ["Date_acquired", "The date we acquired this equipment, as an ISOdate.", 'date'],
-    ["Date_disposed", "The date we got rid of this equipment, as an ISOdate.  We may exclude from listing items disposed of in the past.", 'date'],
+    ["Date_disposed",
+     "The date we got rid of this equipment, as an ISOdate.  We may exclude from listing items disposed of in the past.",
+     'date'],
     ["PAT_tested", "The date this equipment was last PAT tested."],
     ["Training_page", "The URL of a page in our training web site."],
     ["Owners_email", "The email of the owners (without 'mailto:')"],
@@ -114,6 +116,7 @@ TYPES_FIELDS = [
 ]
 
 MEMBER_PROPERTY_FIELDS = [
+    ['Barcode', "*The barcode of the item."],
     ["Arrival_date", "The date you brought the item into the space.", 'date'],
     ['Location', "*The location of the item.", 'location'],
     ['Name', "A name for the item.  Does not have to be unique."],
@@ -121,6 +124,7 @@ MEMBER_PROPERTY_FIELDS = [
     ]
 
 STOCK_FIELDS = [
+    ['Barcode', "*The barcode of the item."],
     ["Locations", "*The locations in which this type of stock is stored."],
     "Supplier", "Supplier_URL",
     ["Minimum_stock", "*The stock level that triggers a re-order (not implemented yet)."],
@@ -265,7 +269,7 @@ def normalise_barcode(barcode):
     way of getting a barcode matching a description.
 
     """
-    barcode_string = str(dict['Barcode']
+    barcode_string = str(barcode['Barcode']
                          if isinstance(barcode, dict)
                          else barcode)
     return (INVENTORY_BARCODE_BASE[:13-len(barcode_string)] + (barcode_string or "0")
@@ -307,7 +311,11 @@ def lookup(name_or_barcode):
                         else stock_data))()
                  .find_one({'Barcode': int(barcode)}))
         if found:
-            print("found", "inventory" if is_inv else ("memprop" if is_memprop else "stock"), 'Barcode', barcode, "pointing to", found)
+            print("found",
+                  ("inventory" if is_inv
+                   else ("memprop" if is_memprop else "stock")),
+                   'Barcode', barcode,
+                   "pointing to", found)
             return mark_kind(found, ('inventory'
                                      if is_inv
                                      else ('member-property'
@@ -352,14 +360,14 @@ def inventory_contents(location, collection, recursive=False):
         things = direct_contents(entry['Barcode'], collection)
         if things:
             for thing in things:
-                add_contents(thing)
+                add_contents(thing, collection)
             entry['contents'] = things
 
-    top_level = direct_contents(lookup(location)['Barcode'], collection)
+    contents = direct_contents(lookup(location)['Barcode'], collection)
     if recursive:
-        for entry in top_level:
+        for entry in contents:
             add_contents(entry, collection)
-    return top_level
+    return contents
 
 def set_location(location_id, barcode):
     """Set the location of an item."""
@@ -373,6 +381,7 @@ def locations_for(typename):
     """Return the names of locations that a given type of item may be stored in.
     Uses the 'Fits' column of the types database, which is a semicolon-separated list of location types."""
     fits_string = type_attribute(typename or 'unspecified', 'Fits', default="box;shelf;cupboard;room")
+    print("in locations_for; got fits_string", fits_string)
     fitting_location_types = [loctype.strip()
                               for loctype in (fits_string.split(';')) or []]
     print("found fitting location types", fitting_location_types, "for typename", typename)
@@ -463,7 +472,7 @@ def normalise_field(key, value):
     """If a field is expected to be a barcode, pad it out appropriately.
     Otherwise, convert it to an integer if possible."""
     return (int(normalise_barcode(value))
-            if key in BARCODE_FIELDS
+            if key in BARCODE_FIELDS and is_barcode(value)
             else convert_string(value))
 
 def convert_dict_entries(row):
@@ -653,6 +662,7 @@ async def top_level_types():
         {}
     ))
     return {'types': [t['Name'] for t in types if not t.get('Parent')]}
+
 @storage_manager.get("/suggested_fields")
 async def suggested_fields():
     return {'inventory': INVENTORY_FIELDS,
@@ -661,122 +671,96 @@ async def suggested_fields():
             'stock': STOCK_FIELDS,
             'stocktype': STOCKTYPE_FIELDS}
 
-@storage_manager.post("/new_inventory")
-async def new_inventory(
-        # item_name: Annotated[str, Form()],
-        # barcode: Annotated[str, Form()]
-        request: Request
-):
-    # fields = dict(request.query_params.items())
-    # print(len(fields), "fields in new inventory request")
-    # for k, v in fields.items():
-    #     print("new inventory:", k, v)
-    # # print(len(fields), "fields in new inventory form")
-    # print("form items")
-    # for k, v in (await request.form()).items():
-    #     print("new inventory form:", k, v)
-    # item_name = request.query_params.get('item_name', "anon")
-    # fields = dict(request.query_params.items())
-    # if not fields.get('Barcode'):
-    #     fields['Barcode'] = next_dummy_barcode()
-    # print("new inventory with fields", fields)
+KEYWORD_ARGUMENT = None
 
-    form = dict(await request.form())
+@storage_manager.post("/update/inventory_item")
+async def update_inventory_item(request: Request):
+    """Make a new inventory item."""
 
-    print("listing form")
+    def update_inventory_inner(Barcode=KEYWORD_ARGUMENT, **kwargs):
+        """The argument names are capitalised because we get them directly from a data row,
+        and the table column names are capitalised."""
+        try:
+            r = inventory_data().update_one({'Barcode': int(Barcode)},
+                                            {'$set': filter_empties(convert_dict_entries(kwargs))},
+                                            upsert=True)
+        except pymongo.errors.DuplicateKeyError as e:
+            r = {'error': 'DuplicateKeyError', 'details': e}
+        return {'updated': "inventory item",
+                'result': str(r)}
+
+    form = await request.form()
+
+    print("update_inventory_item with form values:")
     for k, v in form.items():
-        print("    ", k, v)
-    print("end of form")
-    print("setting attributes:")
-    setter = filter_empties(convert_dict_entries(form))
-    for k, v in setter.items():
-        print("    ", k, v)
-    print("end of attributes:")
+        print(k, "is", v)
+    print("---")
 
-    try:
-        r = inventory_data().update_one({'Barcode': int(form['Barcode'])},
-                                        {'$set': setter},
+    return update_inventory_inner(**form)
+
+@storage_manager.post("/update/member_property")
+async def update_member_property(request: Request):
+
+    def update_member_property_inner(Barcode=KEYWORD_ARGUMENT, **fields):
+        barcode = str(Barcode)
+        matched = MEMBER_ITEMS_BARCODE_REGEXP.match(barcode)
+        if matched:
+            fields['Membership_number'] = int(matched.group(1))
+            fields['Member_item_number'] = int(matched.group(2))
+        else:
+            return {'error': f"Malformed member property barcode {barcode}"}
+        r = inventory_data().update_one({'Barcode': barcode},
+                                        {'$set': filter_empties(convert_dict_entries(fields))},
                                         upsert=True)
-    except pymongo.DuplicateKeyError as e:
-        r = {'error': 'DuplicateKeyError', 'details': e}
-    return {'created': "inventory item",
-            'result': str(r),
-            # 'item_name': item_name,
-            'item_name': form['item_name'],
-            # 'item_type': request.query_params['item_type'],
-            'item_type': form['item_type'],
-            }
+        return {'updated': "member property item",
+                'result': str(r)}
 
-@storage_manager.post("/new_member_property")
-async def new_member_property(request: Request):
-    fields = dict(await request.form())
-    print("new_member_property fields are:")
-    for k, v in fields.items():
-        print("    ", k, v)
-    print("----")
-    barcode = str(fields['Barcode'])
-    matched = MEMBER_ITEMS_BARCODE_REGEXP.match(barcode)
-    fields['membership_number'] = int(matched.group(1))
-    fields['member_item_number'] = int(matched.group(2))
-    r = inventory_data().update_one({'Barcode': barcode},
-                                    {'$set': filter_empties(convert_dict_entries(fields))},
-                                    upsert=True)
-    return {'created': "member property item",
-            'result': str(r)}
-
-# @storage_manager.post("/new_stock")
-# async def new_stock(request: Request):
-#     """Add a new stock item."""
-#     form = await request.form()
-#     item_name = form['item_name']
-#     item_type = form['item_type']
-#     print("in new_stock_item post with name", item_name, "and item type", item_type)
-#     # TODO: add the item to the database
-#     return {'created': "inventory item",
-#             'item_name': item_name,
-#             'item_type': item_type}
+    return update_member_property_inner(**await request.form())
 
 @storage_manager.post("/update/type")
 async def update_type(request: Request):
     """Update a type (for inventory items)."""
-    form = await request.form()
-    type_name = form['type_name']
-    r = types_data().update_one({'Name': type_name},
-                                {'$set': {'Parent': form['parent_type'],
-                                          'Name': type_name}},
-                                upsert=True)
-    return {'created': "type",
-            'result': str(r),
-            'type': type_name}
+
+    def update_type_inner(type_name=KEYWORD_ARGUMENT, **fields):
+        r = types_data().update_one({'Name': type_name},
+                                    {'$set': filter_empties(convert_dict_entries(fields))},
+                                    upsert=True)
+        return {'created': "type",
+                'result': str(r),
+                'type': type_name}
+
+    return update_type_inner(**await request.form())
 
 @storage_manager.post("/link_stock_type")
 async def link_stock_type(request: Request):
     """Link a shop barcode to a stock type."""
-    fields = dict(await request.form())
-    for k, v in fields.items():
-        print("  stock linking field", k, "is", v)
-    barcode = fields['barcode']
-    type_name = fields['type_name']
-    location = fields.get('location')
-    quantity = int(fields['quantity'])
-    r = stock_types_data().update_one({'Barcode': barcode},
-                                      {'$set': {'Name': type_name}},
-                                      upsert=True)
-    data = stock_data()
-    if location:
-        if data.find_one({'Name': type_name,
-                          'Location': location}):
-            data.update_one({'Name': type_name,
-                             'Location': location},
-                            {'$inc': {'Quantity': quantity}})
-        else:
-            data.update_one({'Name': type_name,
-                             'Location': location},
-                            {'$set': {'Quantity': quantity}})
-    return {'linked': "inventory item",
-            'result': str(r),
-            'Barcode': barcode,
-            'type': type_name}
+    fields = dict()
+
+    def link_stock_type_inner(barcode=KEYWORD_ARGUMENT,
+                              type_name=KEYWORD_ARGUMENT,
+                              location=KEYWORD_ARGUMENT,
+                              quantity=KEYWORD_ARGUMENT,
+                              **_kwargs):
+        r = stock_types_data().update_one({'Barcode': barcode},
+                                          {'$set': {'Name': type_name}},
+                                          upsert=True)
+        data = stock_data()
+        if location:
+            if data.find_one({'Name': type_name,
+                              'Location': location}):
+                data.update_one({'Name': type_name,
+                                 'Location': location},
+                                {'$inc': {'Quantity': quantity}})
+            else:
+                data.update_one({'Name': type_name,
+                                 'Location': location},
+                                {'$set': {'Quantity': quantity}})
+        return {'linked': "inventory item",
+                'result': str(r),
+                'barcode': barcode,
+                'type': type_name}
+
+    return link_stock_type_inner(**await request.form())
 
 def links_for_item(base_url: str, item: dict):
     """Return the API links for an item."""
@@ -804,7 +788,7 @@ async def item_home(item, request: Request):
     if item_dict is None:
         return {'links': {'new': f"/new/{request.url}/unknown"},
                 'kind': 'unknown'}
-    if item_dict['kind'] == 'Type':
+    if item_dict['kind'] == 'type':
         return {'name': item_dict['Name'],
                 'kind': 'type'}
     print("making new or unknown response from", item_dict)
@@ -817,7 +801,7 @@ async def item_home(item, request: Request):
                     'links': links_for_item(request.url, item_dict)})
     print("result of item_home is", result)
     return result
-    
+
 @storage_manager.get("/supplies/{item}")
 async def supplies(item):
     """Return the supplies for an item."""
@@ -873,52 +857,43 @@ async def stock_levels(item):
     print("stock_levels returning", result)
     return result
 
-@storage_manager.post("/update_stock")
-async def update_stock(
-        request: Request
-        # action: Annotated[str, Form()],
-        # delta: Annotated[int, Form()],
-        # stock_item: Annotated[str, Form()],
-        # location: Annotated[str, Form()],
-        # existing: Annotated[int, Form()],
-        # referring_page: Annotated[str, Form()],
-):
+@storage_manager.post("/update/stock")
+async def update_stock(request: Request):
     """Update the records of a stock type stored in a location."""
-    form = dict(await request.form())
-    print("update_stock form")
-    for k, v in form.items():
-        print("  ", k, "is", v)
-    print("end of form")
-    action = form['action']
-    delta = int(form['delta'])
-    selling = action.startswith("£")
-    delta = delta * (-1 if (action[0] == '-' or selling) else 1)
-    location = lookup(form['location'])['Barcode']
-    stock_item = form['stock_item']
-    data = stock_data()
-    filter = {'Name': stock_item,
-              'Location': location}
-    if data.find_one(filter):
-        print("already got a stock row for name", stock_item, "and location", location)
-        if action == '=':
-            data.update_one(filter,
-                            {'$set': {'Quantity': delta}},
-                            upsert=True)
+
+    def update_stock_inner(action=KEYWORD_ARGUMENT,
+                           delta=KEYWORD_ARGUMENT,
+                           location=KEYWORD_ARGUMENT,
+                           stock_item=KEYWORD_ARGUMENT,
+                           **_kwargs):
+        location = lookup(location)['Barcode']
+        delta = int(delta)
+        selling = action.startswith("£")
+        delta = delta * (-1 if (action[0] == '-' or selling) else 1)
+        data = stock_data()
+        filter = {'Name': stock_item,
+                  'Location': location}
+        if data.find_one(filter):
+            print("already got a stock row for name", stock_item, "and location", location)
+            if action == '=':
+                data.update_one(filter,
+                                {'$set': {'Quantity': delta}},
+                                upsert=True)
+            else:
+                data.update_one(filter,
+                                {'$inc': {'Quantity': delta}},
+                                upsert=True)
         else:
-            data.update_one(filter,
-                            {'$inc': {'Quantity': delta}},
-                            upsert=True)
-    else:
-        print("no existing stock row for name", name, "and location", location)
-        r = data.insert_one(filter | {'Quantity': delta})
-        print("result", r)
-    if selling:
-        # TODO: possibly transfer item to user's ownership
-        # TODO: possibly debit user's account on whiteboard 2.0
-        pass
-    return {'update_stock_result': f"updated {stock_item} locations.{location}",
-            # 'mongo result': mongo_result
-            }
+            print("no existing stock row for name", stock_item, "and location", location)
+            r = data.insert_one(filter | {'Quantity': delta})
+            print("result", r)
+        if selling:
+            # TODO: possibly transfer item to user's ownership
+            # TODO: possibly debit user's account on whiteboard 2.0
+            pass
+        return {'update_stock_result': f"updated {stock_item} locations.{location}"}
+
+    return update_stock_inner(**await request.form())
 
 @storage_manager.get("/what/{pattern}")
 async def what(pattern):
@@ -1016,17 +991,22 @@ def type_attribute(typename, attr, all_types=None, default=None):
         if not (typename := all_types[typename].get('Parent')):
             return default
 
-def attribute_provenance_type(typename, attr, all_types=None, default=None):
+def attribute_provenance_type0(typename, attr, all_types=None, default=None):
     """Return the provenance type of an attribute of a type."""
     if all_types is None:
         all_types = by_name(types_data())
     while True:
         if typename not in all_types:
             return default
-        if (value := all_types[typename].get(attr)):
+        if all_types[typename].get(attr):
             return typename
         if not (typename := all_types[typename].get('Parent')):
             return default
+
+def attribute_provenance_type(typename, attr, all_types=None, default=None):
+    result = attribute_provenance_type0(typename, attr, all_types=all_types, default=default)
+    print("attribute_provenance_type", typename, attr, "returning", result)
+    return result
 
 def item_attribute(item, attr, local_only=None):
     """Return an attribute of an item.
@@ -1046,7 +1026,7 @@ def item_attribute(item, attr, local_only=None):
         log.debug("Key %s not present in %s", key, item_dict)
     return None
 
-def item_provenance(item, attr, local_only=None):
+def item_provenance(item, attr, local_only=None, all_types=None):
     """Return the provenance of an attribute of an item.
     This indicates whether the attribute is defined by the item
     itself, or in its type hierarchy.  The item may be specified by
@@ -1056,7 +1036,8 @@ def item_provenance(item, attr, local_only=None):
         return 'item'
     if local_only:
         return None
-    all_types = by_name(types_data())
+    if all_types is None:
+        all_types = by_name(types_data())
     key = 'Name' if item_dict['kind'] == 'type' else 'Type'
     try:
         if item_dict[key] in all_types:
@@ -1081,7 +1062,7 @@ async def attributes(item, attrs):
     item_dict = lookup(item)
     return {attr: value
             for attr in attrs.split(';')
-            if ((value := item_attribute(item_dict, attr)) is not None)}
+            if (value := item_attribute(item_dict, attr))}
 
 @storage_manager.get("/attributes_defined_by_type/{typename}")
 def attributes_defined_by_type(typename):
@@ -1092,12 +1073,13 @@ def attributes_defined_by_type(typename):
 @storage_manager.get("/attributes_provenance/{item}/{attrs}")
 async def attributes_provenance(item, attrs):
     """FastAPI wrapper for `item_provenances`."""
+    all_types = by_name(types_data())
     return {attr: value
             for attr in attrs.split(';')
-            if ((value := item_provenance(item, attr)) is not None)}
+            if (value := item_provenance(item, attr, all_types=all_types) is not None)}
 
-@storage_manager.post("/update_inventory_item")
-async def update_item(payload: dict[str, Any] = Body(...)):
+@storage_manager.post("/update/inventory_item")
+async def update_inventory_item(payload: dict[str, Any] = Body(...)):
     item_name = payload.pop('item_name')
     inventory_data().update_one({'Name': item_name}, # TODO: identify it by barcode rather than name
                                 {'$set': dict(payload.items())},
@@ -1126,7 +1108,7 @@ async def map_contents(location: int=0, items=None):
     A collection of items to emphasize may be given."""
     # TODO: get the items within the location, and make their coordinates relative to the location
     # TODO: set the type of the resulting data
-    return data         # TODO
+    return {}         # TODO
 
 @storage_manager.post("/move")
 async def move(item: Annotated[str, Form()],

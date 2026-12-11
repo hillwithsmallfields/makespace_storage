@@ -501,6 +501,7 @@ def stock_type_create_or_edit_form(item_name="", get_existing=True):
         T.button(type='submit')["Update stock item type" if get_existing else "Create stock item type"]]]
 
 def inventory_type_display_table(attributes_defined):
+    """Return a table representing an inventory type."""
     return T.table[[[T.tr[T.td(class_='attr_table_label')[k], T.td[v]]]
                     for k, v in attributes_defined.items()]]
 
@@ -508,9 +509,10 @@ def keys_except(given_keys, except_these):
     """Return the keys in the first argument, except those also in the second argument."""
     return sorted(set(given_keys) - set(except_these))
 
-def inventory_type_create_or_edit_form(item_name, get_existing=True):
+def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=None):
     """Return a form for setting values of an edit form for type data."""
     fields = get_json("/suggested_fields")['types']
+    # TODO: integrate existing, which is from /attributes_defined_by_type
     existing_values = get_json(f"/attributes/{item_name}/{fields_query(fields)}") if get_existing else {}
     return T.div[
         T.form(action="/update/type", method='post')[

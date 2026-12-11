@@ -402,7 +402,8 @@ def tidy_dictionary(dictionary):
             if v != "" and not isinstance(v, ObjectId)}
 
 def fill_out_location(location_name):
-    """Fill out an immediate location with its surrounding locations."""
+    """Fill out an immediate location with its surrounding locations.
+    The result is a list of item dictionaries, starting with the most immediately enclosing."""
     if location_name in (0, "0", "", None):
         return []
     typedefs = by_name(types_data())
@@ -415,7 +416,7 @@ def fill_out_location(location_name):
             # == 'new_inventory'), so that's the end of the hierarchy
             print("end of location hierarchy")
             break
-        item['Preposition'] = typedefs[item['Type']]['Preposition']
+        item['Preposition'] = typedefs[item['Type']].get('Preposition', "at")
         location_name = item['Location']
         result.append(tidy_dictionary(item))
         countdown -= 1
@@ -791,7 +792,7 @@ async def item_home(item, request: Request):
     print("in /item for", item)
     item_dict = lookup(item)
     if item_dict is None:
-        return {'links': {'new': f"/new/{request.url}/unknown"},
+        return {'links': {'new': f"{request.url}/unknown"},
                 'kind': 'unknown'}
     if item_dict['kind'] == 'type':
         return {'name': item_dict['Name'],

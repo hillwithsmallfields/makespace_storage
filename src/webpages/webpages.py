@@ -196,7 +196,7 @@ def move():
                 "."]]])
 
 @app.route("/barcode/<number>")
-def barcode(number):
+def barcode_image(number):
     image = BytesIO()
     EAN13(str(number), writer=SVGWriter()).write(image)
     return Response(image.getvalue(), mimetype='image/svg+xml')
@@ -258,7 +258,7 @@ def just_names(names):
     """Like `just_name` but for a list of names."""
     return [just_name(name) for name in names]
 
-def item_name(item):
+def get_item_name(item):
     return get_json(f"/attribute/{item}/Name")['Name'] if item else "The world"
 
 def supplies_value(descr, value, item_dict):
@@ -271,7 +271,7 @@ def location_value(descr, value, item_dict):
     # but I'd like it to have a hover text giving the full location.
     # But really, it's got a handler because I want it to have one for
     # the edit form.
-    location_name = item_name(value)
+    location_name = get_item_name(value)
     return T.a(href=location_name)[location_name]
 
 def type_value(descr, value, item_dict):
@@ -298,6 +298,7 @@ def edit_supplies(descr, value, item_dict):
                    value=item_dict.get(name, ""))
 
 def location_selector(field_name, item_type, old_location_name=None):
+    """Return the expressionive structure for a selector for locations."""
     return (T.select(name=field_name, id=field_name)[
         [T.option(value=opt,
                   # I have to not supply 'selected' at all, as selected=False doesn't work
@@ -312,21 +313,33 @@ def edit_location(descr, value, item_dict):
     value = item_dict.get(just_name(descr), "")
     # the types_data() collection should define that items of type 'any' can go in locations of type 'Location':
     item_type = item_dict.get('Type', 'any')
-    old_location_name = item_name(value)
+    old_location_name = get_item_name(value)
     return (T.a(href=f"{FIELDS_REFERENCE}#fixed", target='_blank')["This item is not movable"]
             if (name
                 and get_json(f"/attribute/{name}/Fixed")['Fixed']
                 and web_auth.current_user()['level'] != 'admin')
             else location_selector(field_name, item_type, old_location_name))
 
+def type_selector(name='item_type', kind='inventory-', old_value=None, extra=None):
+    """Return a selector for choosing a type."""
+    return T.select(name=name, id=name)[
+        [[T.option(value=typename,
+                   **({'selected': 'true'}
+                      if old_value==typename
+                      else {})
+                   )[typename]
+          for typename in (extra or []) + sorted(get_json(f"/{kind}types")['types'])]]]
+
 def edit_type(descr, value, item_dict):
     # For now, it's the same result as not having an edit handler, but
     # I'd like it to put in multiple <select>s plus a way of adding
     # and deleting entries.  Or perhaps a list of checkboxes and a way
     # of adding things?
-    return T.input(type='text',
-                   name=(name := just_name(descr)),
-                   value=item_dict.get(name, ""))
+    # return T.input(type='text',
+    #                name=(name := just_name(descr)),
+    #                value=item_dict.get(name, ""))
+    return type_selector(name=(name := just_name(descr)),
+                         old_value=item_dict.get(name, ""))
 
 def edit_date(descr, value, item_dict):
     # For now, it's the same result as not having an edit handler, but
@@ -385,14 +398,13 @@ def extra_form_fields(fieldnames, values_dict, provenance=None):
     See `extra_display_fields` for details of what can be in a descriptor."""
     if provenance is None:
         provenance = {}
-    return [[T.tr[T.td(class_='attr_table_label')[name_text(descr, FIELDS_REFERENCE)],
-                  # TODO: use the label= argument
-                   T.td[EDIT_HANDLERS[descr[2]](descr, values_dict.get(just_name(descr), ""), values_dict)
-                         if isinstance(descr, list) and len(descr) >= 3
-                         else T.input(type='text',
-                                      name=(name := just_name(descr)),
-                                     value=values_dict.get(name, ""))]]
-            for descr in fieldnames]]
+    return [[T.tr[T.td(class_='attr_table_label')[T.label(for_=just_name(descr))[name_text(descr, FIELDS_REFERENCE)]],
+                  T.td[EDIT_HANDLERS[descr[2]](descr, values_dict.get(just_name(descr), ""), values_dict)
+                       if isinstance(descr, list) and len(descr) >= 3
+                       else T.input(type='text',
+                                    name=(name := just_name(descr)),
+                                    value=values_dict.get(name, ""))]]
+             for descr in fieldnames]]
 
 def extra_display_fields(fieldnames, item_dict, provenance=None):
     """Return a table of attribute names and values.
@@ -413,15 +425,6 @@ def extra_display_fields(fieldnames, item_dict, provenance=None):
                      for descr in fieldnames
                      if ((not (name := just_name(descr)).endswith("_URL"))
                          and (value := item_dict.get(name)) is not None)]]]
-
-def type_selector(name='item_type', kind='inventory-', old_value=None, extra=[]):
-    return T.select(name=name, id=name)[
-        [[T.option(value=typename,
-                   **({'selected': 'true'}
-                      if old_value==typename
-                      else {})
-                   )[typename]
-          for typename in extra + sorted(get_json(f"/{kind}types")['types'])]]]
 
 def fields_query(fields):
     return ';'.join(just_name(f) for f in fields)
@@ -610,6 +613,7 @@ def create_something_page(hint, item):
 
 @app.route("/update/type", methods=['post'])
 def update_type():
+    """Receiver for updating a type."""
     params = dict(request.form.items())
     j = post_form("/update/type", params=params)
     return titled_page("Updated type",
@@ -626,6 +630,7 @@ def update_type():
 
 @app.route("/new/inventory", methods=['post'])
 def new_inventory():
+    """Receiver for creating an inventory item."""
     item_name = request.form.get('item_name')
     item_type = request.form.get('item_type')
     barcode = request.form.get('barcode')
@@ -637,6 +642,7 @@ def new_inventory():
 
 @app.route("/update/member_property", methods=['post'])
 def new_member_property():
+    """Receiver for creating or updating a member property item."""
     # TODO: add whatever fields are present
     j = post_form("/update/member_property", params={'Barcode': request.form.get('Barcode')})
     return titled_page("Created member property record",
@@ -644,18 +650,22 @@ def new_member_property():
                         T.p["Creating member property with result:", show_json(j)]])
 
 def get_subtypes(ty):
+    """Return the subtypes of a type."""
     return [st for st in get_json(f"/subtypes/{ty}") if st != ty]
 
 def get_parent_types(ty):
+    """Return the parent types of a type."""
     return [pt for pt in get_json(f"/parent_types/{ty}") if pt != ty]
 
 def unnumbered_list(elements, path_prefix="", sort_by=None):
+    """Return an expressionive structure for an unnumbered list."""
     return T.ul[[T.li[T.a(href=path_prefix+elt)[elt]] for elt in
                  (sorted(elements, key=sort_by)
                   if sort_by is not None
                   else elements)]]
 
 def add_related_types(item, page):
+    """Add to a page descriptions of the types related to a given type (parent types, subtypes)."""
     if (parent_types := get_parent_types(item)):
         print("parent types are", parent_types)
         page.append(T.div(class_='parent_types')[
@@ -676,7 +686,11 @@ def search_results_or_create(item, item_fetch_result):
     if any(found := search_results.values()):
         page.append([T.p["The following partial matches were found:"],
                      [[[T.h2[group.title()],
-                        T.ul[[T.li[T.a(href=f"/item/{pm['Name']}")[pm['Name']]] for pm in matches]]]
+                        # T.ul[[T.li[T.a(href=f"/item/{pm['Name']}")[pm['Name']]] for pm in matches]]
+                        T.table[[T.tr[T.td[T.a(href=f"/item/{pm['Name']}")[pm['Name']]],
+                                      T.td[T.span(class_='name')[(loc := get_json(f"/where/{pm['Name']}"))['nest'][0]['Name'],
+                                                                 T.span(class_='explanation')[loc['location']]]
+                                           ]] for pm in matches]]]
                        for group, matches in search_results.items()
                        if matches]]])
     page.append([T.p["If none of those is what you meant, you can now " if found else "You can now ",
@@ -702,6 +716,7 @@ def describe():
 
 @app.route("/update/stock", methods=['post'])
 def update_stock():
+    """Update the stock level of a stock item in a given location."""
     referring_page = request.form.get('referring_page')
     action = request.form.get('action')
     delta = request.form.get('delta')
@@ -911,6 +926,10 @@ def stock_item_home(stocktype):
     add_stock_table(page, stocktype, levels=data['levels'])
     return titled_page(stocktype, page)
 
+# These are the functions to call to make "home" pages for various
+# kinds of item.  They are called with the item name as the first
+# argument, and the result of calling the API endpoint /item on the
+# item name as the second argument.
 ITEM_HOME_DISPATCH = {
     'inventory': inventory_item_home,
     'type': lambda item, _api_res: type_item_home(item),
@@ -949,7 +968,7 @@ def type_list(typename):
                              list_for_type(typename)])
 
 @app.route("/<item>/details")
-def details(item):
+def get_details(item):
     """Return the details of an item."""
     return titled_page("Details",
                        [top_heading("Details"),

@@ -427,6 +427,7 @@ def extra_display_fields(fieldnames, item_dict, provenance=None):
                          and (value := item_dict.get(name)) is not None)]]]
 
 def fields_query(fields):
+    """Return the query string for asking for a collection of fields."""
     return ';'.join(just_name(f) for f in fields)
 
 def tabular_form(action, method, button_text, fields, omit=None, extras=None):
@@ -446,24 +447,23 @@ def tabular_form(action, method, button_text, fields, omit=None, extras=None):
         T.button(type='submit')[button_text]]]
 
 def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
+    """Generate a form for creating or editing an inventory item."""
     extra_fields = get_json("/suggested_fields")['inventory']
     extra_fields_query = fields_query(extra_fields)
+    field_values = (get_json(f"/attributes/{item_name}/{extra_fields_query}")
+                    if get_existing
+                    else {})
+    if is_numeric(item_name):
+        field_values['Barcode'] = item_name
+    else:
+        field_values['Name'] = item_name
     return T.div[T.form(action="/update/inventory_item", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
-        T.table[
-            # T.tr[T.td(class_='attr_table_label')[T.label(for_='Barcode')["Barcode:"]],
-            #      T.td[T.input(type='text', name='Barcode', value=str(barcode))]],
-            # T.tr[T.td(class_='attr_table_label')[T.label(for_='item_name')["Item name:"]],
-            #      T.td[T.input(type='text', name='item_name', value=item_name)]],
-            # T.tr[T.td(class_='attr_table_label')[T.label(for_='item_type')["Item type:"]],
-            #      T.td[type_selector()]],
-            extra_form_fields(extra_fields,
-                              (get_json(f"/attributes/{item_name}/{extra_fields_query}")
-                               if get_existing
-                               else {}),
-                              provenance=(get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}")
-                                          if item_name
-                                          else {}))],
+        T.table[extra_form_fields(extra_fields,
+                                  field_values,
+                                  provenance=(get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}")
+                                              if item_name
+                                              else {}))],
         T.button(type='submit')["Update inventory item" if get_existing else "Create inventory item"]]]
 
 @app.route("/update/inventory_item", methods=['post'])
@@ -474,21 +474,21 @@ def update():
     return redirect(request.form.get('referring_page'))
 
 def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
+    """Generate a form for creating or editing a member property item."""
     extra_fields = get_json("/suggested_fields")['member_property']
+    extra_values = (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
+                    if get_existing
+                    else {})
+    extra_values['Arrival_date'] = datetime.date.today().isoformat()
     return T.div[T.form(action="/update/member_property", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
         T.table[
-            # T.tr[T.td(class_='attr_table_label')[T.label(for_='Barcode')["Barcode:"]],
-            #      T.td[T.input(type='text', name='Barcode', value=str(barcode))]],
-            # T.tr[T.td(class_='attr_table_label')[T.label(for_='item_number')["Your item number:"]],
-            #      T.td[T.input(type='text', name='item_number')]],
             extra_form_fields(extra_fields,
-                              (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
-                               if get_existing
-                               else {}))],
+                              extra_values)],
         T.button(type='submit')["Update member property item" if get_existing else "Create member property item"]]]
 
 def stock_type_create_or_edit_form(item_name="", get_existing=True):
+    """Generate a form for editing or creating a stock type."""
     extra_fields = get_json("/suggested_fields")['stock']
     return T.div[T.form(action="/new_stock_item", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
@@ -508,20 +508,15 @@ def keys_except(given_keys, except_these):
     """Return the keys in the first argument, except those also in the second argument."""
     return sorted(set(given_keys) - set(except_these))
 
-def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=None):
+def inventory_type_create_or_edit_form(item_name, get_existing=True):
     """Return a form for setting values of an edit form for type data."""
-    original_existing = existing
-    if existing is None:
-        if get_existing:
-            extra_fields = get_json("/suggested_fields")['types']
-            existing = get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
-        else:
-            existing = {}
+    fields = get_json("/suggested_fields")['types']
+    existing_values = get_json(f"/attributes/{item_name}/{fields_query(fields)}") if get_existing else {}
     return T.div[
         T.form(action="/update/type", method='post')[
             T.input(type='hidden', name='referring_page', value=request.url),
             T.table[
-                extra_form_fields(existing.keys(), existing)
+                extra_form_fields(fields, existing_values)
                 # T.tr[T.td(class_='attr_table_label')[T.label(for_='type_name')["Type name"]],
                 #      T.td[T.input(type='text', name='type_name', id='type_name', value=item_name)]],
                 # T.tr[T.td(class_='attr_table_label')[T.label(for_='parent_type')["Parent type:"]],
@@ -530,7 +525,7 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
                 #  if get_existing or existing
                 #  else None)
             ],
-            T.button(type='submit')["Update type" if get_existing or existing else "Create type"]]]
+            T.button(type='submit')["Update type" if get_existing else "Create type"]]]
 
 def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True):
     """Return a form to link a barcode to a stock type."""
@@ -579,9 +574,14 @@ def link_stock_type():
                 T.h2["Returned value"],
                 show_json(result)])
 
+def is_numeric(text):
+    """Return whether a string is the representation of an integer."""
+    return re.match("^[0-9]+$", text)
+
 @app.route("/new/<hint>/<item>")
 def create_something_page(hint, item):
-    numeric = re.match("^[0-9]+$", item)
+    """Generate a page for creating something (of any kind)."""
+    numeric = is_numeric(item)
     barcode = int(item) if numeric else None
     if numeric:
         item = ""
@@ -635,7 +635,10 @@ def new_inventory():
     item_type = request.form.get('item_type')
     barcode = request.form.get('barcode')
     # TODO: add whatever fields are present
-    j = post_form("/new/inventory", params={'Name': item_name, 'Type': item_type, 'Barcode': barcode})
+    j = post_form("/new/inventory",
+                  # params={'Name': item_name, 'Type': item_type, 'Barcode': barcode}
+                  params=dict(request.form)
+                  )
     return titled_page("Creating inventory",
                        [top_heading("Creating inventory"),
                         T.p["Creating inventory with result:", show_json(j)]])
@@ -644,7 +647,10 @@ def new_inventory():
 def new_member_property():
     """Receiver for creating or updating a member property item."""
     # TODO: add whatever fields are present
-    j = post_form("/update/member_property", params={'Barcode': request.form.get('Barcode')})
+    j = post_form("/update/member_property",
+                  # params={'Barcode': request.form.get('Barcode')}
+                  params=dict(request.form)
+                  )
     return titled_page("Created member property record",
                        [top_heading("Created member property record"),
                         T.p["Creating member property with result:", show_json(j)]])
@@ -680,22 +686,26 @@ def search_results_or_create(item, item_fetch_result):
     """Produce a page for when an item was not found.
     List ambiguous results, or offer to create an item."""
 
+    def location_display(location_name):
+        loc = get_json(f"/where/{location_name}")
+        shortname = loc['nest'][0]['Name']
+        return T.span(class_='name')[T.a(href=f"/item/{shortname}")[shortname],
+                                     T.span(class_='explanation')[loc['location']]]
+
     search_results = get_json("/search", params={'pattern': item})
     page = [top_heading("No exact match"),
             T.p[f'There was no exact match for "{item}".']]
     if any(found := search_results.values()):
         page.append([T.p["The following partial matches were found:"],
                      [[[T.h2[group.title()],
-                        # T.ul[[T.li[T.a(href=f"/item/{pm['Name']}")[pm['Name']]] for pm in matches]]
-                        T.table[[T.tr[T.td[T.a(href=f"/item/{pm['Name']}")[pm['Name']]],
-                                      T.td[T.span(class_='name')[(loc := get_json(f"/where/{pm['Name']}"))['nest'][0]['Name'],
-                                                                 T.span(class_='explanation')[loc['location']]]
-                                           ]] for pm in matches]]]
+                        T.table[[T.tr[T.th["Item"], T.th["Location"]]]
+                                + [T.tr[T.td[T.a(href=f"/item/{pm['Name']}")[pm['Name']]],
+                                      T.td[location_display(pm['Name'])]]
+                                 for pm in matches]]]
                        for group, matches in search_results.items()
                        if matches]]])
     page.append([T.p["If none of those is what you meant, you can now " if found else "You can now ",
-                     T.a(href=item_fetch_result['links']['new'].replace(API, WEB))[f"create {item}"],
-                     "."]])
+                     T.a(href=f"/new/inventory/{item}")[f"create {item}"], "."]])
     return titled_page(f"Item {item} not found", page)
 
 @app.route("/find")
@@ -898,6 +908,7 @@ def inventory_item_home(item, api_res=None):
                   for dweller in inventory]]])
     if (member_property := contents['member_property']):
         panels.append(T.div[T.h2["Member property"]],
+                      T.p[str(member_property)] # TODO: display this data properly
                       )
     if (stock_contents := contents['stock']):
         panels.append(T.div[T.h2["Stock contents"],

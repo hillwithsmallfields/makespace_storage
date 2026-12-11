@@ -253,7 +253,7 @@ def id_to_name(barcode):
     """Return the name of an item with the given barcode."""
     return inventory_data().find_one({'Barcode': barcode})['Name']
 
-VIRTUAL_BARCODE_ISSUE_BASE = 1000000 # TODO: start using this
+VIRTUAL_BARCODE_ISSUE_FORMAT = "042%5d00000"
 
 def next_dummy_barcode():
     """Return the next dummy barcode."""
@@ -382,7 +382,7 @@ def locations_for(typename):
     """Return the names of locations that a given type of item may be stored in.
     Uses the 'Fits' column of the types database, which is a semicolon-separated list of location types."""
     fits_string = type_attribute(typename or 'unspecified', 'Fits', default="box;shelf;cupboard;room")
-    print("in locations_for; got fits_string", fits_string)
+    print("in locations_for type", typename, "which got fits_string", fits_string)
     fitting_location_types = [loctype.strip()
                               for loctype in (fits_string.split(';')) or []]
     print("found fitting location types", fitting_location_types, "for typename", typename)
@@ -686,7 +686,7 @@ async def update_inventory_item(request: Request):
             if not is_barcode(Barcode):
                 if not kwargs.get('Name'):
                     kwargs['Name'] = Barcode
-                Barcode = int("042%5d00000" % random.randint(0, 99999))
+                Barcode = int(VIRTUAL_BARCODE_ISSUE_FORMAT % random.randint(0, 99999))
             r = inventory_data().update_one({'Barcode': int(Barcode)},
                                             {'$set': filter_empties(convert_dict_entries(kwargs))},
                                             upsert=True)
@@ -1019,6 +1019,8 @@ def item_attribute(item, attr, local_only=None):
     This may be defined by the item itself, or in its type hierarchy.
     The item may be specified by name or by barcode."""
     item_dict = lookup(item)
+    if item_dict is None:
+        return None
     if attr in item_dict and item_dict[attr]:
         return item_dict[attr]
     if local_only:
@@ -1033,11 +1035,18 @@ def item_attribute(item, attr, local_only=None):
     return None
 
 def item_provenance(item, attr, local_only=None, all_types=None):
+    result = item_provenance0(item, attr, local_only=None, all_types=None)
+    print("item_provenance", item, attr, "result", result)
+    return result
+
+def item_provenance0(item, attr, local_only=None, all_types=None):
     """Return the provenance of an attribute of an item.
     This indicates whether the attribute is defined by the item
     itself, or in its type hierarchy.  The item may be specified by
     name or by barcode."""
     item_dict = lookup(item)
+    if item_dict is None:
+        return None
     if attr in item_dict and item_dict[attr]:
         return 'item'
     if local_only:

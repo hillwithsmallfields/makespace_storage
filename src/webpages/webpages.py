@@ -397,7 +397,7 @@ def form_fields(fieldnames, values_dict):
 
     def editor(descr, value, admin):
         value_text = value if isinstance(value, str) else (value[0] or "")
-        value_provenance = value[1]
+        value_provenance = value[1] if isinstance(value, list) else None
         indirect = isinstance(value_provenance, str)
         field_name = descr if isinstance(descr, str) else descr[0]
         admin_only = field_name.startswith("admin:")

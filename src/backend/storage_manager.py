@@ -966,11 +966,19 @@ async def parent_types(type_name):
     """Return the parent types of a given type."""
     return parent_type_list(type_name)
 
+def unique_list(incoming):
+    """Return a copy of a list with duplicates omitted."""
+    result = []
+    for item in incoming:
+        if item not in result:
+            result.append(item)
+    return result
+
 @storage_manager.get("/list_type/{type_name}")
 async def by_type(type_name):
     """List everything of a given type."""
-    return [tidy_dictionary(add_types(x))
-            for x in inventory_data().find({'Type': {'$in': list(subtypes_set(type_name))}})]
+    return unique_list([tidy_dictionary(add_types(x))
+                        for x in inventory_data().find({'Type': {'$in': list(subtypes_set(type_name))}})])
 
 @storage_manager.get("/details/{item}")
 async def details(item):

@@ -133,6 +133,10 @@ td.attr_table_value {
   position: absolute;
 }
 
+.indirect_definition {
+    background-color:  #FFC067;
+}
+
 .location:hover .full_location {
     visibility: visible;
 }

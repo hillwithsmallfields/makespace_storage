@@ -93,3 +93,11 @@ There should be room to host a picture of each inventory item on the
 server; the item edit form could have an `upload picture` button which
 will transfer the picture file and set the `picture` field of the item
 to where it has put the picture.
+
+Fob-operated equipment
+----------------------
+
+The asset management system could keep lists of who is allowed to
+operate particular equipment, and the fob readers on the equipment
+could query the API and check the identifier connected with the fob
+against the list for that equipment.

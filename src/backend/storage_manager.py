@@ -45,7 +45,7 @@ INVENTORY_BARCODE_BASE = "042000000000"
 INVENTORY_BARCODE_REGEXP = re.compile("^0?42[0-9]{10}$")
 
 # For things that members have brought in:
-MEMBER_ITEMS_BARCODE_BASE = "044000000000"
+MEMBER_ITEMS_BARCODE_BASE = "048000000000"
 # split the digits into member number (6 digits) and item number (4 digits):
 MEMBER_ITEMS_BARCODE_REGEXP = re.compile("^0?44([0-9]{6})([0-9]{4})$")
 
@@ -114,6 +114,10 @@ INVENTORY_FIELDS = [
 TYPES_FIELDS = [
     ['Name', "*The name of the type."],
     ['Parent', "*The name of the parent type.", 'type'],
+    ['admin:Admins', "*A list of membership numbers to treat as admin for this type and its subtypes."],
+    ['admin:Users', "A list of identifiers of people approved to use a type of equipment."],
+    ['admin:Owners', "A list of identifiers of owners of a type of equipment."],
+    ['admin:Trainers', "A list of identifiers of trainers for a type of equipment."],
 ]
 
 MEMBER_PROPERTY_FIELDS = [
@@ -381,7 +385,7 @@ def set_location(location_id, barcode):
 def locations_for(typename):
     """Return the names of locations that a given type of item may be stored in.
     Uses the 'Fits' column of the types database, which is a semicolon-separated list of location types."""
-    fits_string = type_attribute(typename or 'unspecified', 'Fits', default="box;shelf;cupboard;room")
+    fits_string = type_attribute(typename or 'unspecified', 'Fits', default="box;shelf;cupboard;room")[0]
     print("in locations_for type", typename, "which got fits_string", fits_string)
     fitting_location_types = [loctype.strip()
                               for loctype in (fits_string.split(';')) or []]
@@ -456,7 +460,7 @@ def convert_string(raw):
         try:
             jtext = raw.replace("'", '"')
             return json.loads(jtext)
-        except Exception as jsonerror:
+        except Exception:
             return raw
     try:
         return int(raw)
@@ -667,6 +671,7 @@ async def top_level_types():
 
 @storage_manager.get("/suggested_fields")
 async def suggested_fields():
+    """Return the suggested fields for the editor to fill in, for all the kinds of data."""
     return {'inventory': INVENTORY_FIELDS,
             'types': TYPES_FIELDS,
             'member_property': MEMBER_PROPERTY_FIELDS,
@@ -740,7 +745,6 @@ async def update_type(request: Request):
 @storage_manager.post("/link_stock_type")
 async def link_stock_type(request: Request):
     """Link a shop barcode to a stock type."""
-    fields = dict()
 
     def link_stock_type_inner(barcode=KEYWORD_ARGUMENT,
                               type_name=KEYWORD_ARGUMENT,
@@ -814,13 +818,13 @@ async def supplies(item):
     print("getting supplies for", item)
     supply_types = [s.strip() for s in lookup(item).get('Supplies', "").split(';') if s]
     print("supply types are", supply_types)
-    stock_types = stock_types_data()
+    all_stock_types = stock_types_data()
     return {supply_type: {defn.get('description') or defn.get('Barcode', "")
-                          for defn in stock_types.find({'Name': supply_type})}
+                          for defn in all_stock_types.find({'Name': supply_type})}
             for supply_type in supply_types}
 
 @storage_manager.get("/where/{item}")
-async def where(item, full=False):
+async def where(item):
     """Return where an item is located.
 
     The item may be specified by name or by id (barcode), or may be an
@@ -833,7 +837,7 @@ async def where(item, full=False):
                     'nest': location,
                     'location': location_string(location)}
         case 'stock':
-            return {'Name': name,
+            return {'Name': item['Name'],
                     'locations': item['Locations']}
         case _:
             return {}
@@ -848,10 +852,12 @@ def locations_of_stock(stock):
 
 @storage_manager.get("/stocked/{location}")
 async def stocked(location):
+    """Return the stock held at a location."""
     return stock_contents_at_location(location)
 
 @storage_manager.get("/stock/{stocktype}")
 async def stock_locations(stocktype):
+    """Return the locations where a stock type is held."""
     return locations_of_stock(stocktype)
 
 @storage_manager.get("/stock_levels/{item}")
@@ -877,21 +883,21 @@ async def update_stock(request: Request):
         selling = action.startswith("£")
         delta = delta * (-1 if (action[0] == '-' or selling) else 1)
         data = stock_data()
-        filter = {'Name': stock_item,
+        filter_query = {'Name': stock_item,
                   'Location': location}
-        if data.find_one(filter):
+        if data.find_one(filter_query):
             print("already got a stock row for name", stock_item, "and location", location)
             if action == '=':
-                data.update_one(filter,
+                data.update_one(filter_query,
                                 {'$set': {'Quantity': delta}},
                                 upsert=True)
             else:
-                data.update_one(filter,
+                data.update_one(filter_query,
                                 {'$inc': {'Quantity': delta}},
                                 upsert=True)
         else:
             print("no existing stock row for name", stock_item, "and location", location)
-            r = data.insert_one(filter | {'Quantity': delta})
+            r = data.insert_one(filter_query | {'Quantity': delta})
             print("result", r)
         if selling:
             # TODO: possibly transfer item to user's ownership
@@ -929,6 +935,7 @@ def parent_type_list(ty):
     return result
 
 def is_instance(item, typename):
+    """Returns whether an item is an instance of a given type or its parent types."""
     return typename in [ty['Name'] for ty in parent_type_list(typename)]
 
 def add_types(item):
@@ -991,40 +998,29 @@ def type_attribute(typename, attr, all_types=None, default=None):
         all_types = by_name(types_data())
     while True:
         if typename not in all_types:
-            return default
+            return (default, False)
         if (value := all_types[typename].get(attr)):
-            return value
+            return (value, typename)
         if not (typename := all_types[typename].get('Parent')):
-            return default
-
-def attribute_provenance_type0(typename, attr, all_types=None, default=None):
-    """Return the provenance type of an attribute of a type."""
-    if all_types is None:
-        all_types = by_name(types_data())
-    while True:
-        if typename not in all_types:
-            return default
-        if all_types[typename].get(attr):
-            return typename
-        if not (typename := all_types[typename].get('Parent')):
-            return default
-
-def attribute_provenance_type(typename, attr, all_types=None, default=None):
-    result = attribute_provenance_type0(typename, attr, all_types=all_types, default=default)
-    print("attribute_provenance_type", typename, attr, "returning", result)
-    return result
+            return (default, False)
 
 def item_attribute(item, attr, local_only=None):
     """Return an attribute of an item.
+
     This may be defined by the item itself, or in its type hierarchy.
-    The item may be specified by name or by barcode."""
+
+    The item may be specified by name or by barcode.
+
+    The result is a tuple of the value and the type that defined it."""
+    print("item_attribute on", item)
     item_dict = lookup(item)
     if item_dict is None:
-        return None
+        return (None, False)
     if attr in item_dict and item_dict[attr]:
-        return item_dict[attr]
+        print(attr, "defined locally")
+        return (item_dict[attr], True)
     if local_only:
-        return None
+        return (None, False)
     all_types = by_name(types_data())
     key = 'Name' if item_dict['kind'] == 'type' else 'Type'
     try:
@@ -1032,48 +1028,25 @@ def item_attribute(item, attr, local_only=None):
             return type_attribute(item_dict[key], attr, all_types=all_types)
     except KeyError:
         log.debug("Key %s not present in %s", key, item_dict)
-    return None
-
-def item_provenance(item, attr, local_only=None, all_types=None):
-    result = item_provenance0(item, attr, local_only=None, all_types=None)
-    print("item_provenance", item, attr, "result", result)
-    return result
-
-def item_provenance0(item, attr, local_only=None, all_types=None):
-    """Return the provenance of an attribute of an item.
-    This indicates whether the attribute is defined by the item
-    itself, or in its type hierarchy.  The item may be specified by
-    name or by barcode."""
-    item_dict = lookup(item)
-    if item_dict is None:
-        return None
-    if attr in item_dict and item_dict[attr]:
-        return 'item'
-    if local_only:
-        return None
-    if all_types is None:
-        all_types = by_name(types_data())
-    key = 'Name' if item_dict['kind'] == 'type' else 'Type'
-    try:
-        if item_dict[key] in all_types:
-            return attribute_provenance_type(item_dict[key], attr, all_types=all_types)
-    except KeyError:
-        log.debug("Key %s not present in %s", key, item_dict)
-    return None
+    return (None, False)
 
 @storage_manager.get("/attribute/{item}/{attr}")
 async def attribute(item, attr):
-    """FastAPI wrapper for `item_attribute`."""
-    return {attr: item_attribute(item, attr)}
+    """FastAPI wrapper for `item_attribute`.
 
-@storage_manager.get("/provenance/{item}/{attr}")
-async def provenance(item, attr):
-    """FastAPI wrapper for `item_provenance`."""
-    return {attr: item_provenance(item, attr)}
+    The result is returned as a dictionary binding the attribute's name to
+    a tuple of its value and the type that defined the value."""
+    return {attr: item_attribute(item, attr)}
 
 @storage_manager.get("/attributes/{item}/{attrs}")
 async def attributes(item, attrs):
-    """Return selected attributes of this item, if given a selection."""
+    """Return selected attributes of this item.
+
+    The selection is given as a semicolon-separated string.
+
+    The result is a dictionary binding attribute names to tuples of
+    the value and its provenance.
+    """
     item_dict = lookup(item)
     return {attr: value
             for attr in attrs.split(';')
@@ -1081,17 +1054,12 @@ async def attributes(item, attrs):
 
 @storage_manager.get("/attributes_defined_by_type/{typename}")
 def attributes_defined_by_type(typename):
-    definitions = tidy_dictionary(types_data().find_one({'Name': typename}))
+    """Return the attributes defined by a type.
+    The result format is the same as that of /attributes."""
+    # definitions = {k: (v, typename) for k, v in tidy_dictionary(types_data().find_one({'Name': typename})).items()}
+    definitions = tidy_dictionary(types_data().find_one({'Name': typename})).items()
     print(typename, "defines", definitions, "of type", type(definitions))
     return definitions
-
-@storage_manager.get("/attributes_provenance/{item}/{attrs}")
-async def attributes_provenance(item, attrs):
-    """FastAPI wrapper for `item_provenances`."""
-    all_types = by_name(types_data())
-    return {attr: value
-            for attr in attrs.split(';')
-            if (value := item_provenance(item, attr, all_types=all_types) is not None)}
 
 @storage_manager.post("/update/inventory_item")
 async def update_inventory_item(payload: dict[str, Any] = Body(...)):

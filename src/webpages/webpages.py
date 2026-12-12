@@ -58,9 +58,15 @@ def login_status():
         " [", T.a(href="/logout")["Log out"], "]"]
 
 def logged_in():
+    """Return whether the current user is logged in."""
     return web_auth.current_user() is not None
 
+def am_admin():
+    """Return whether the current user is logged in as an admin."""
+    return logged_in() and web_auth.current_user()['level'] == 'admin'
+
 def top_heading(text, **kwargs):
+    """Return the top heading for a page."""
     return T.h1(**kwargs)[
         T.a(href="https://web.makespace.org/")[T.img(height="25", src=LOGO_URL)],
         T.span(class_='boxed')[T.a(href="/")[T.img(height="25", src=LOGO_URL)]],
@@ -94,8 +100,8 @@ def quick_form(current_item=None,
              if (logged_in()
                  and item_page
                  and current_item
-                 and ((not get_json(f"/attribute/{current_item}/Fixed")['Fixed'])
-                      or web_auth.current_user()['level'] == 'admin'))
+                 and ((not is_fixed(current_item))
+                      or am_admin()))
              else None)]
 
 def header(**header_params):
@@ -111,7 +117,7 @@ def footer():
                 T.a(href="https://web.makespace.org/training/")["Training"], "]"],
             T.p["Generated at ", datetime.datetime.now().isoformat(timespec='seconds')]]
 
-def titled_page(title, page, script="", body_params=None, header_params=None):
+def titled_page(title, page, body_params=None, header_params=None):
     """Add a title to an expressionive page body, convert it to text, and return that."""
     return str(exprpages.page_text(T.body(**(body_params or {}))[header(**(header_params or {})),
                                                                  page,
@@ -153,12 +159,30 @@ def post_form(path, params=None):
     raise requests.exceptions.HTTPError(
         f"Could not post {path}: {response.status_code} with params {params}; response is {response.content}")
 
-def get_attribute(item, attribute, local_only=False, default=None):
-    """Get an attribute of an item from the API."""
+def get_attribute_with_provenance(item, attribute, local_only=False, default=None):
+    """Get an attribute of an item from the API, as a tuple with the name of the defining type."""
     return get_json(f"/attribute/{item}/{attribute}",
                     params=({'local_only': True}
                             if local_only
                             else {})).get(attribute, default)
+
+def get_attribute(item_name:str, attribute:str, local_only=False, default=None):
+    """Get an attribute of an item from the API."""
+    value, _provenance = get_attribute_with_provenance(item_name, attribute, local_only, default)
+    return value
+
+def get_attributes(item_name: str, fields: str):
+    """Return the values and defining types for a collection of fields."""
+    return get_json(f"/attributes/{item_name}/{';'.join(just_name(f) for f in fields)}") if item_name else {}
+
+def get_item_name(item):
+    """Get the 'Name' attribute of an item.
+    Useful for if you found the item from its barcode."""
+    return get_attribute(item, 'Name', True) if item else "The world"
+
+def is_fixed(item):
+    """Return whether this item is fixed (i.e. its location should not be edited)."""
+    return (att_dict := get_attribute(item, 'Fixed')) and att_dict['Fixed']
 
 @app.route("/")
 def home_page():
@@ -197,6 +221,7 @@ def move():
 
 @app.route("/barcode/<number>")
 def barcode_image(number):
+    """Send back a barcode image for the requested number."""
     image = BytesIO()
     EAN13(str(number), writer=SVGWriter()).write(image)
     return Response(image.getvalue(), mimetype='image/svg+xml')
@@ -258,44 +283,37 @@ def just_names(names):
     """Like `just_name` but for a list of names."""
     return [just_name(name) for name in names]
 
-def get_item_name(item):
-    return get_json(f"/attribute/{item}/Name")['Name'] if item else "The world"
-
-def supplies_value(descr, value, item_dict):
+def supplies_value(_descr, value, _item_dict):
     """Return a displayable form of a semicolon-separated list of supplies names."""
     return [T.a(href=f"/item/{si}")[si]
             for si in [s.strip() for s in value.split(';')]]
 
-def location_value(descr, value, item_dict):
-    # For now, it's the same result as not having a display handler,
-    # but I'd like it to have a hover text giving the full location.
-    # But really, it's got a handler because I want it to have one for
-    # the edit form.
-    location_name = get_item_name(value)
-    return T.a(href=location_name)[location_name]
+def location_value(_descr, value, _item_dict):
+    """Return a structure showing a location, with a link to view details of the location."""
+    return T.a(href=f"/item/{value}")[value]
 
-def type_value(descr, value, item_dict):
-    # For now, it's the same result as not having a display handler,
-    # but I'd like it to have a hover text giving the full hierarchical type.
-    # But really, it's got a handler because I want it to have one for
-    # the edit form.
-    return T.a(href=item_dict.get(just_name(descr)+"_URL"))[value]
+def type_value(_descr, value, _item_dict):
+    """Return a structure showing a type, with a link to view details of the type."""
+    return T.a(href=f"/type/{value}")[value]
 
 def date_value(descr, value, item_dict):
+    """Return a structure showing a date."""
     # For now, it's the same result as not having a display handler,
     return T.a(href=item_dict.get(just_name(descr)+"_URL"))[value]
 
-def equipment_class_value(descr, value, item_dict):
+def equipment_class_value(_descr, value, _item_dict):
+    """Return a structure showing the value of an equipment class."""
     return T.span(class_=f"{value}_equipment")[value]
 
-def edit_supplies(descr, value, item_dict):
+def edit_supplies(descr, value, _item_dict):
+    """Return an editor for the supplies field."""
     # For now, it's the same result as not having an edit handler, but
     # I'd like it to put in multiple <select>s plus a way of adding
     # and deleting entries.  Or perhaps a list of checkboxes and a way
     # of adding things?
     return T.input(type='text',
-                   name=(name := just_name(descr)),
-                   value=item_dict.get(name, ""))
+                   name=just_name(descr),
+                   value=value)
 
 def location_selector(field_name, item_type, old_location_name=None):
     """Return the expressionive structure for a selector for locations."""
@@ -310,13 +328,12 @@ def edit_location(descr, value, item_dict):
     Only the locations in which that type of item can be stored are presented."""
     field_name = just_name(descr) # for example, 'Location'
     name = item_dict.get('Name', "") # just_name(descr)
-    value = item_dict.get(just_name(descr), "")
     # the types_data() collection should define that items of type 'any' can go in locations of type 'Location':
     item_type = item_dict.get('Type', 'any')
     old_location_name = get_item_name(value)
     return (T.a(href=f"{FIELDS_REFERENCE}#fixed", target='_blank')["This item is not movable"]
             if (name
-                and get_json(f"/attribute/{name}/Fixed")['Fixed']
+                and is_fixed(name)
                 and web_auth.current_user()['level'] != 'admin')
             else location_selector(field_name, item_type, old_location_name))
 
@@ -330,28 +347,27 @@ def type_selector(name='item_type', kind='inventory-', old_value=None, extra=Non
                    )[typename]
           for typename in (extra or []) + sorted(get_json(f"/{kind}types")['types'])]]]
 
-def edit_type(descr, value, item_dict):
+def edit_type(descr, value, _item_dict):
+    """Return an editor for selecting the type of an item."""
     # For now, it's the same result as not having an edit handler, but
     # I'd like it to put in multiple <select>s plus a way of adding
     # and deleting entries.  Or perhaps a list of checkboxes and a way
     # of adding things?
-    # return T.input(type='text',
-    #                name=(name := just_name(descr)),
-    #                value=item_dict.get(name, ""))
-    return type_selector(name=(name := just_name(descr)),
-                         old_value=item_dict.get(name, ""))
+    return type_selector(name=just_name(descr), old_value=value)
 
-def edit_date(descr, value, item_dict):
+def edit_date(descr, value, _item_dict):
+    """Return a date editor."""
     # For now, it's the same result as not having an edit handler, but
     # I'd like to either put a date picker, or a checker, here.
     return T.input(type='text',
                    name=(name := just_name(descr)),
-                   value=item_dict.get(name, "")
+                   value=value
                    or (datetime.date.today().isoformat()
                        if name == "Date acquired"
                        else ""))
 
-def edit_equipment_class(descr, value, item_dict):
+def edit_equipment_class(descr, value, _item_dict):
+    """Return a selector for equipment class."""
     return T.select(name=just_name(descr))[
         [[T.option(value=opt,
                    **({'selected': 'true'}
@@ -375,95 +391,78 @@ EDIT_HANDLERS = {
     'equipment_class': edit_equipment_class,
 }
 
-def linked_value(descr, value, item_dict):
-    """Return the expressionive structure for an attribute value cell.
-    Special handling is applied as relevant."""
-    name = just_name(descr)
-    return (NAME_DISPLAY_HANDLERS[descr[2]](descr, value, item_dict)
-            if isinstance(descr, list) and len(descr) >= 3
-            else (T.a(href=item_dict.get(name+"_URL"))[value]
-                  if name+"_URL" in item_dict
-                  else value))
-
-def provenance_value(descr, provenances_dict):
-    """Return a provenance string for a descriptor.
-    The second argument is a dictionary binding attribute names to their defining types."""
-    name = just_name(descr)
-    return ([" (defined in ", T.a(href=f"/type/{prov}")[prov], ")"]
-            if ((prov := provenances_dict.get(name)) and prov != 'item')
-            else None)
-
-def extra_form_fields(fieldnames, values_dict, provenance=None):
+def form_fields(fieldnames, values_dict):
     """Return a table of form fields for setting details of an item.
-    See `extra_display_fields` for details of what can be in a descriptor."""
-    if provenance is None:
-        provenance = {}
-    return [[T.tr[T.td(class_='attr_table_label')[T.label(for_=just_name(descr))[name_text(descr, FIELDS_REFERENCE)]],
-                  T.td[EDIT_HANDLERS[descr[2]](descr, values_dict.get(just_name(descr), ""), values_dict)
-                       if isinstance(descr, list) and len(descr) >= 3
-                       else T.input(type='text',
-                                    name=(name := just_name(descr)),
-                                    value=values_dict.get(name, ""))]]
+    See `display_fields` for details of what can be in a descriptor."""
+
+    def editor(descr, value, admin):
+        value_text = value if isinstance(value, str) else (value[0] or "")
+        value_provenance = value[1]
+        indirect = isinstance(value_provenance, str)
+        field_name = descr if isinstance(descr, str) else descr[0]
+        admin_only = field_name.startswith("admin:")
+        return (T.span(class_='indirect_definition')["Edit this in ", T.a(href=f"/type/{value_provenance}")[value_provenance]]
+                if indirect and not admin
+                else ("Only admins can edit this field"
+                      if admin_only and not admin
+                      else [(EDIT_HANDLERS[descr[2]](descr, value_text, values_dict)
+                             if isinstance(descr, list) and len(descr) >= 3
+                             else T.input(type='text', name=just_name(descr), value=value_text)),
+                            (T.span(class_='indirect_definition')["This is defined in ",
+                                                                 T.a(href=f"/type/{value_provenance}")[value_provenance],
+                                                                 "; consider editing it there"])
+                            if indirect else []]))
+
+    admin = am_admin()
+    return [[T.tr[T.td(class_='attr_table_label')[T.label(for_=(name := just_name(descr)))[name_text(descr, FIELDS_REFERENCE)]],
+                  T.td[editor(descr, values_dict.get(name, ""), admin)]]
              for descr in fieldnames]]
 
-def extra_display_fields(fieldnames, item_dict, provenance=None):
+def display_fields(fieldnames, item_dict):
     """Return a table of attribute names and values.
     Each name may be a string, or a list of strings, thus:
     - the actual name
     - a help string giving more information
     - optionally, the name of a display handler bound in NAME_DISPLAY_HANDLERS
       and an edit handler bound in EDIT_HANDLERS.
-    The provenance dictionary indicates the origin of each attribute:
-    whether it is defined directly in the item, or in one of its
-    types.
     """
-    if provenance is None:
-        provenance = {}
+
+    def linked_value(descr, value, item_dict):
+        """Return the expressionive structure for an attribute value cell.
+        Special handling is applied as relevant."""
+        name = just_name(descr)
+        text = value[0] or ""
+        defining_type = value[1] or ""
+        if False:
+            return f"Debug: name={name} value={text} defining_type={defining_type}"
+        return [(NAME_DISPLAY_HANDLERS[descr[2]](descr, text, item_dict)
+                 if isinstance(descr, list) and len(descr) >= 3
+                 else (T.a(href=item_dict.get(name+"_URL"))[text]
+                       if name+"_URL" in item_dict
+                       else text)),
+                (T.span(class_='indirect_definition')[" (defined in ",
+                                                      T.a(href=f"/type/{defining_type}")[defining_type],
+                                                      ")"]
+                 if (isinstance(defining_type, str) and defining_type)
+                 else [])]
+
     return [T.table[[T.tr[T.td(class_='attr_table_label')[name_text(descr, FIELDS_REFERENCE)],
-                          T.td(class_='attr_table_value')[linked_value(descr, value, item_dict),
-                                                          provenance_value(descr, provenance)]]
+                          T.td(class_='attr_table_value')[linked_value(descr, value, item_dict)]]
                      for descr in fieldnames
                      if ((not (name := just_name(descr)).endswith("_URL"))
                          and (value := item_dict.get(name)) is not None)]]]
 
-def fields_query(fields):
-    """Return the query string for asking for a collection of fields."""
-    return ';'.join(just_name(f) for f in fields)
-
-def tabular_form(action, method, button_text, fields, omit=None, extras=None):
-    # TODO: merge with extra_form_fields
-    if omit is None:
-        omit = set()
-    if extras is None:
-        extras = []
-    return T.div[T.form(action=action, method=method)[
-        T.table[[
-                T.tr[T.td(class_='attr_table_label')[T.label(for_=labelkey)[label]],
-                     T.td[T.input(name=labelkey, type=text)]
-                     ]
-                for label in fields
-                if (labelkey := label.lower().replace(' ', '_')) not in omit
-            ] + extras],
-        T.button(type='submit')[button_text]]]
-
 def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     """Generate a form for creating or editing an inventory item."""
-    extra_fields = get_json("/suggested_fields")['inventory']
-    extra_fields_query = fields_query(extra_fields)
-    field_values = (get_json(f"/attributes/{item_name}/{extra_fields_query}")
-                    if get_existing
-                    else {})
+    fields = get_json("/suggested_fields")['inventory']
+    field_values = get_attributes(item_name, fields) if get_existing else {}
     if is_numeric(item_name):
         field_values['Barcode'] = item_name
     else:
         field_values['Name'] = item_name
     return T.div[T.form(action="/update/inventory_item", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
-        T.table[extra_form_fields(extra_fields,
-                                  field_values,
-                                  provenance=(get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}")
-                                              if item_name
-                                              else {}))],
+        T.table[form_fields(fields, field_values)],
         T.button(type='submit')["Update inventory item" if get_existing else "Create inventory item"]]]
 
 @app.route("/update/inventory_item", methods=['post'])
@@ -475,29 +474,23 @@ def update():
 
 def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     """Generate a form for creating or editing a member property item."""
-    extra_fields = get_json("/suggested_fields")['member_property']
-    extra_values = (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
-                    if get_existing
-                    else {})
-    extra_values['Arrival_date'] = datetime.date.today().isoformat()
+    fields = get_json("/suggested_fields")['member_property']
+    values = get_attributes(item_name, fields) if get_existing else {}
+    values['Arrival_date'] = datetime.date.today().isoformat()
     return T.div[T.form(action="/update/member_property", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
-        T.table[
-            extra_form_fields(extra_fields,
-                              extra_values)],
+        T.table[form_fields(fields, values)],
         T.button(type='submit')["Update member property item" if get_existing else "Create member property item"]]]
 
 def stock_type_create_or_edit_form(item_name="", get_existing=True):
     """Generate a form for editing or creating a stock type."""
-    extra_fields = get_json("/suggested_fields")['stock']
+    fields = get_json("/suggested_fields")['stock']
     return T.div[T.form(action="/new_stock_item", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
         T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='item_name')["Stock type name"]],
                      T.td[T.input(type='text', name='item_name', value=item_name)]],
-                extra_form_fields(get_json("/suggested_fields")['stock'],
-                                  (get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
-                           if get_existing
-                           else {}))],
+                form_fields(fields,
+                            (get_attributes(item_name, fields) if get_existing else {}))],
         T.button(type='submit')["Update stock item type" if get_existing else "Create stock item type"]]]
 
 def inventory_type_display_table(attributes_defined):
@@ -510,24 +503,18 @@ def keys_except(given_keys, except_these):
     return sorted(set(given_keys) - set(except_these))
 
 def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=None):
-    """Return a form for setting values of an edit form for type data."""
+    """Return a form for setting values of an edit form for type data.
+    The existing values can be passed in, or fetched."""
     fields = get_json("/suggested_fields")['types']
-    # TODO: integrate existing, which is from /attributes_defined_by_type
-    existing_values = get_json(f"/attributes/{item_name}/{fields_query(fields)}") if get_existing else {}
+    existing_values = existing or (get_attributes(item_name, fields) if get_existing else {})
     return T.div[
+        # T.h2["existing values"],
+        # T.pre[json.dumps(existing_values, indent=4)]
         T.form(action="/update/type", method='post')[
             T.input(type='hidden', name='referring_page', value=request.url),
-            T.table[
-                extra_form_fields(fields, existing_values)
-                # T.tr[T.td(class_='attr_table_label')[T.label(for_='type_name')["Type name"]],
-                #      T.td[T.input(type='text', name='type_name', id='type_name', value=item_name)]],
-                # T.tr[T.td(class_='attr_table_label')[T.label(for_='parent_type')["Parent type:"]],
-                #      T.td[type_selector(name='parent_type', old_value=existing.get('parent') if existing else None)]],
-                # (
-                #  if get_existing or existing
-                #  else None)
-            ],
-            T.button(type='submit')["Update type" if get_existing else "Create type"]]]
+            T.table[form_fields(fields, existing_values)],
+            T.button(type='submit')["Update type" if get_existing else "Create type"]]
+    ]
 
 def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True):
     """Return a form to link a barcode to a stock type."""
@@ -684,7 +671,7 @@ def add_related_types(item, page):
             T.h2[f'Subtypes of "{item}"'],
             unnumbered_list(subtypes, sort_by=lambda x: x)])
 
-def search_results_or_create(item, item_fetch_result):
+def search_results_or_create(item, _item_fetch_result):
     """Produce a page for when an item was not found.
     List ambiguous results, or offer to create an item."""
 
@@ -697,7 +684,7 @@ def search_results_or_create(item, item_fetch_result):
     search_results = get_json("/search", params={'pattern': item})
     page = [top_heading("No exact match"),
             T.p[f'There was no exact match for "{item}".']]
-    if any(found := search_results.values()):
+    if (found := any(search_results.values())):
         page.append([T.p["The following partial matches were found:"],
                      [[[T.h2[group.title()],
                         T.table[[T.tr[T.th["Item"], T.th["Location"]]]
@@ -809,24 +796,22 @@ def add_stock_table(page, item, levels=None):
 
 def add_details_panels(page, item_name, kind='inventory'):
     """Add to an item's page a switchable panel set for displaying or editing details of that item."""
-    extra_fields = get_json("/suggested_fields")[kind]
-    extra_fields_query = fields_query(extra_fields)
-    extra_values = get_json(f"/attributes/{item_name}/{fields_query(extra_fields)}")
-    provenance = get_json(f"/attributes_provenance/{item_name}/{extra_fields_query}")
-    display_fields = extra_display_fields(extra_fields, extra_values, provenance=provenance)
+    fields = get_json("/suggested_fields")[kind]
+    values = get_attributes(item_name, fields)
+    displayed_fields = display_fields(fields, values)
     if not logged_in():
         page.append(T.div(class_='details')[
             T.h2["Further details"],
-            display_fields])
+            displayed_fields])
         return
     page.append(T.div(class_='details')
                 [T.h2["Further details"],
                  switchable_panel(switcher_id='display_or_edit_switcher',
                                   panels={
-                                      'display': display_fields,
+                                      'display': displayed_fields,
                                       # TODO: can I integrate the following with inventory_create_or_edit_form?
                                       'edit': T.form(action=f"/update/{kind}_item", method='post')[
-                                          T.table[extra_form_fields(extra_fields, extra_values, provenance=provenance)],
+                                          T.table[form_fields(fields, values)],
                                           T.input(type='hidden', name='item_name', value=item_name),
                                           T.input(type='hidden', name='kind', value=kind),
                                           T.input(type='hidden', name='referring_page', value=request.url),
@@ -853,14 +838,14 @@ def type_item_home(typename):
     title = f'Details of type "{typename}"'
     page = [top_heading(title)]
     if (attributes_defined := get_json(f"/attributes_defined_by_type/{typename}")):
-        display_fields = inventory_type_display_table(attributes_defined)
+        fields_display = inventory_type_display_table(attributes_defined)
         if not logged_in():
-            page.append(display_fields)
+            page.append(fields_display)
         else:
             page.append(switchable_panel(
                 switcher_id='display_or_edit_types_switcher',
                 panels={
-                    'display': display_fields,
+                    'display': fields_display,
                     'edit': inventory_type_create_or_edit_form(typename,
                                                                get_existing=False,
                                                                existing=attributes_defined)

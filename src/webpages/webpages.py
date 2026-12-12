@@ -450,7 +450,7 @@ def display_fields(fieldnames, item_dict):
                           T.td(class_='attr_table_value')[linked_value(descr, value, item_dict)]]
                      for descr in fieldnames
                      if ((not (name := just_name(descr)).endswith("_URL"))
-                         and (value := item_dict.get(name)) is not None)]]]
+                         and (value := item_dict.get(name))[0] not in ("", None))]]]
 
 def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     """Generate a form for creating or editing an inventory item."""

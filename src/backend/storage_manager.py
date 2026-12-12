@@ -91,7 +91,6 @@ INVENTORY_FIELDS = [
     ["Type", "*The type of the item", 'type'],
     ["Supplies", "*Semicolon-separated list of stock type names of supplies.", 'supplies'],
     ["Picture", "*The URL of an image to display inline."],
-    ["Equipment_class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
     ["Description", "A short free-text description of the item."],
     ["Manufacturer", "The name of the manufacturer"],
     ["Manufacturer_URL", "This should be the home page of the manufacturer."],
@@ -114,6 +113,7 @@ INVENTORY_FIELDS = [
 TYPES_FIELDS = [
     ['Name', "*The name of the type."],
     ['Parent', "*The name of the parent type.", 'type'],
+    ["Equipment_class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
     ['admin:Admins', "*A list of membership numbers to treat as admin for this type and its subtypes."],
     ['admin:Users', "A list of identifiers of people approved to use a type of equipment."],
     ['admin:Owners', "A list of identifiers of owners of a type of equipment."],

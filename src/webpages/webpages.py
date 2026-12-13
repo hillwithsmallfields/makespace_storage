@@ -736,7 +736,9 @@ def update_stock():
 @app.route("/update/stocktype_item", methods=['post'])
 def update_stocktype_item():
     """Receiver to update a stock type item."""
-    pass                        # TODO: write this
+    r = post_form("/update/stocktype_item", params=dict(request.form))
+    return titled_page("Stock type update result",
+                       T.p[str(r)])
 
 @app.route("/store")
 def store():

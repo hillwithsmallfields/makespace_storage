@@ -695,9 +695,26 @@ async def suggested_fields():
 
 KEYWORD_ARGUMENT = None
 
+@storage_manager.post("/update/stocktype_item")
+async def update_stocktype_item(request: Request):
+
+    def update_stocktype_item_inner(Name=KEYWORD_ARGUMENT, **kwargs):
+        r = stock_types_data().find_one({'Name': Name})
+        print("result of stock type update:", r)
+        return r
+
+    form = await request.form()
+
+    print("update_stocktype_item with form values:")
+    for k, v in form.items():
+        print(k, "is", v)
+    print("---")
+
+    return update_stocktype_item_inner(**form)
+    
 @storage_manager.post("/update/inventory_item")
 async def update_inventory_item(request: Request):
-    """Make a new inventory item."""
+    """Update or create an inventory item."""
 
     def update_inventory_inner(Barcode=KEYWORD_ARGUMENT, **kwargs):
         """The argument names are capitalised because we get them directly from a data row,

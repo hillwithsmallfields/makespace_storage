@@ -20,6 +20,7 @@ from expressionive import exprpages
 from expressionive.expridioms import switchable_panel, wrap_box
 
 import web_auth
+import barcode_lookup
 
 # TODO: should we get these dynamically?
 # Where this server finds the API server, and the address at which
@@ -509,18 +510,18 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
     fields = get_json("/suggested_fields")['types']
     existing_values = existing or (get_attributes(item_name, fields) if get_existing else {})
     return T.div[
-        # T.h2["existing values"],
-        # T.pre[json.dumps(existing_values, indent=4)]
         T.form(action="/update/type", method='post')[
             T.input(type='hidden', name='referring_page', value=request.url),
             T.table[form_fields(fields, existing_values)],
-            T.button(type='submit')["Update type" if get_existing else "Create type"]]
-    ]
+            T.button(type='submit')["Update type" if get_existing else "Create type"]]]
 
 def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True):
     """Return a form to link a barcode to a stock type."""
+    off_data = {k: (v, True) for k, v in barcode_lookup.get_openfoodfacts(barcode, flat=True).items()}
+    suggested_name = off_data['name'][0]
     return T.div[
-        T.p["""Stock items are known by their stock type name, and not by barcode, """,
+        T.p[str(off_data)],
+        T.p["""Stock items are known by their stock type name, and not by barcode """,
             """because there may be multiple barcodes for each stock type.""",
             """This form is to link a new barcode to an existing or new stock type."""],
         T.form(action="/link_stock_type", method='post')[
@@ -530,11 +531,14 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True)
                 T.tr[T.td[T.label(for_='type_name')["Type name:"]],
                      T.td[type_selector(name='type_name', kind='stock-', extra=["New stock type"])]],
                 T.tr[T.td[T.label(for_='new_stock_type')["New stock type"]],
-                     T.td[T.input(type='text', name='new_stock_type', value="")]],
+                     T.td[T.input(type='text', name='new_stock_type', value=suggested_name)]],
                 T.tr[T.td[T.label(for_='location')["Location:"]],
                      T.td[location_selector(field_name='location', item_type='any')]],
                 T.tr[T.td[T.label(for_='quantity')["Quantity:"]],
-                     T.td[T.input(name='quantity', value="1")]]],
+                     T.td[T.input(name='quantity', value="1")]],
+                form_fields(off_data.keys(),
+                            off_data)
+                ],
         T.button(type='submit')["Link stock type"]]]
 
 def show_json(structure):
@@ -544,17 +548,13 @@ def show_json(structure):
 @app.route("/link_stock_type", methods=['post'])
 def link_stock_type():
     """Receiver for stock type linking."""
-    barcode = request.form.get('barcode')
-    type_name = request.form.get("type_name")
-    location = request.form.get("location")
-    quantity = int(request.form.get("quantity"))
-    new_stock_type = request.form.get("new_stock_type")
-    stock_type = new_stock_type if type_name == "New stock type" else type_name
-    result = post_form("/link_stock_type",
-                       params={'barcode': barcode,
-                               'location': location,
-                               'quantity': quantity,
-                               'type_name': stock_type})
+    params = dict(request.form)
+    if params['type_name'] == "New stock type":
+        params['type_name'] = params['new_stock_type']
+    del params['new_stock_type']
+    result = post_form("/link_stock_type", params=params)
+    barcode = params['barcode']
+    stock_type = params['type_name']
     return titled_page(
         "Stock type link confirmation",
         T.div()[top_heading(f"Barcode {barcode} linked to stock type {stock_type}"),
@@ -732,6 +732,11 @@ def update_stock():
         'referring_page': referring_page,
     })
     return redirect(referring_page)
+
+@app.route("/update/stocktype_item", methods=['post'])
+def update_stocktype_item():
+    """Receiver to update a stock type item."""
+    pass                        # TODO: write this
 
 @app.route("/store")
 def store():
@@ -923,6 +928,8 @@ def stock_item_home(stocktype):
                                        T.p["Stock type ", stocktype , " not found"]])
     page = [T.div[top_heading("Stock: " + stocktype)]]
     add_stock_table(page, stocktype, levels=data['levels'])
+    details = get_json(f"/stock_details/{stocktype}")
+    add_details_panels(page, stocktype, 'stocktype')
     return titled_page(stocktype, page)
 
 # These are the functions to call to make "home" pages for various

@@ -396,7 +396,7 @@ def form_fields(fieldnames, values_dict):
     See `display_fields` for details of what can be in a descriptor."""
 
     def editor(descr, value, admin):
-        value_text = value if isinstance(value, str) else (value[0] or "")
+        value_text = str(value) if isinstance(value, (str, int)) else (value[0] or "")
         value_provenance = value[1] if isinstance(value, list) else None
         indirect = isinstance(value_provenance, str)
         field_name = descr if isinstance(descr, str) else descr[0]
@@ -460,6 +460,7 @@ def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
         field_values['Barcode'] = item_name
     else:
         field_values['Name'] = item_name
+        field_values['Barcode'] = barcode
     return T.div[T.form(action="/update/inventory_item", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
         T.table[form_fields(fields, field_values)],
@@ -760,7 +761,7 @@ def location_text(location):
 def add_stock_table(page, item, levels=None):
     """Add to a page a table describing the stock held in this location."""
     editable = logged_in()
-    selling_on_price = get_json(f"/attribute/{item}/Selling_on_price")['Selling_on_price']
+    selling_on_price = get_attribute(item, 'Selling_on_price')
     if not levels:
         levels = get_json(f"/stock_levels/{item}")['levels']
     if len(levels) > 0:

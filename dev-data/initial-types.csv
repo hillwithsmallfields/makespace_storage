@@ -1,5 +1,5 @@
 Name,Parent,Preposition,Adjective,Width,Fits,Length,Height,Equipment_class,Equipment_phrase,Contact,Manufacturer,Model,Manufacturer_page,Vendor_page,Supplies,Picture,Note
-any,,,,,location,,,,,,,,,,,,edit_location() wants a default list of locations for a default type
+any,,,,,room;shelf;cupboard,,,,,,,,,,,,edit_location() wants a default list of locations for a default type
 unspecified,,,,,room;shelf;cupboard,,,,,,,,,,,,used for empty location fields (offer many things but not boxes)
 location,,,,,,,,,a location,mailto:management@makespace.org,,,,,,,
 equipment,,,,,,,,,,,,,,,,,

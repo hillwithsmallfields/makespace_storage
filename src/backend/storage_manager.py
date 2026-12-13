@@ -92,6 +92,7 @@ INVENTORY_FIELDS = [
     ["Supplies", "*Semicolon-separated list of stock type names of supplies.", 'supplies'],
     ["Picture", "*The URL of an image to display inline."],
     ["Description", "A short free-text description of the item."],
+    ["Equipment_class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
     ["Manufacturer", "The name of the manufacturer"],
     ["Manufacturer_URL", "This should be the home page of the manufacturer."],
     ["Manufacturer_page", "The title for the manufacturer's page for this equipment"],

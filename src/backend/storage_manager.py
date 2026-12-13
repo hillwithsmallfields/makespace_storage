@@ -1110,7 +1110,7 @@ async def move(item: Annotated[str, Form()],
     location_data = lookup(location)
     if is_inventory(item_data['Barcode']):
         inv = inventory_data()
-        if inv.find_one({'Barcode': location_data['Barcode']}):
+        if inv.find_one({'Barcode': location_data['Barcode']}): # TODO: this is sometimes failing
             inv.update_one({'Barcode': item_data['Barcode']},
                            {'$set': {'Location': int(location_data['Barcode'])}},
                            upsert=True)

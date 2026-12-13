@@ -208,7 +208,9 @@ def move():
     """Move an item to a new location."""
     current_item = request.form.get("current_item")
     destination = request.form.get("destination") or request.form.get("default_destination")
-    post_form("/move", params={'item': current_item, 'Location': destination, 'Quantity': 1})
+    # return titled_page("debug", T.p["want to move ", current_item, " to ", destination])
+    r = post_form("/move", params={'item': current_item, 'location': destination, 'quantity': 1})
+    destination = r['location_name']
     return titled_page(
         "Move confirmation",
         [top_heading(f"Moved {current_item} to {destination}"),
@@ -216,8 +218,7 @@ def move():
             top_heading("Move confirmation"),
             T.p[T.a(href=f"/item/{current_item}")[current_item],
                 " is now at ",
-                T.a(href=f"/item/{destination}")[destination],
-                "."]]])
+                T.a(href=f"/item/{destination}")[destination]]]])
 
 @app.route("/barcode/<number>")
 def barcode_image(number):
@@ -455,7 +456,7 @@ def display_fields(fieldnames, item_dict):
 def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     """Generate a form for creating or editing an inventory item."""
     fields = get_json("/suggested_fields")['inventory']
-    field_values = get_attributes(item_name, fields) if get_existing else {}
+    field_values = get_attributes(item_name, fields) if get_existing else {'Type': '35L box'}
     if is_numeric(item_name):
         field_values['Barcode'] = item_name
     else:
@@ -471,7 +472,8 @@ def update():
     """Receiver address for inventory_create_or_edit_form."""
     post_form("/update/inventory_item", params={
         k: v for k, v in request.form.items() if (v and k != 'referring_page')})
-    return redirect(request.form.get('referring_page'))
+    # return redirect(request.form.get('referring_page'))
+    return redirect(f"/item/{request.form.get('Barcode')}")
 
 def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     """Generate a form for creating or editing a member property item."""

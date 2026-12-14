@@ -362,6 +362,19 @@ def lookup(name_or_barcode):
     if (item := types_data().find_one({'Name': name_or_barcode})):
         return mark_kind(item, 'type')
 
+    # We don't want things in the description field to shadow more
+    # specific matches; also, regex searches are slower, as they can't
+    # use an index.
+
+    if (item := inventory_data().find_one({'Description': {'$regex': name_or_barcode}})):
+        return mark_kind(item, 'inventory')
+
+    if (item := types_data().find_one({'Description': {'$regex': name_or_barcode}})):
+        return mark_kind(item, 'type')
+
+    if (item := stock_types_data().find_one({'Description': {'$regex': name_or_barcode}})):
+        return mark_kind(item, 'stocktype')
+
     return None
 
 def direct_contents(location_barcode, collection):
@@ -711,7 +724,7 @@ async def update_stocktype_item(request: Request):
     print("---")
 
     return update_stocktype_item_inner(**form)
-    
+
 @storage_manager.post("/update/inventory_item")
 async def update_inventory_item(request: Request):
     """Update or create an inventory item."""
@@ -1146,15 +1159,16 @@ async def move(item: Annotated[str, Form()],
     """Mark that the item is stored in the given location."""
     item_data = lookup(item)
     location_data = lookup(location)
+    location_barcode = location_data['Barcode']
     if is_inventory(item_data['Barcode']):
         inv = inventory_data()
-        if inv.find_one({'Barcode': location_data['Barcode']}): # TODO: this is sometimes failing
+        if inv.find_one({'Barcode': location_barcode}): # TODO: this is sometimes failing
             inv.update_one({'Barcode': item_data['Barcode']},
-                           {'$set': {'Location': int(location_data['Barcode'])}},
+                           {'$set': {'Location': int(location_barcode)}},
                            upsert=True)
             return {'item_barcode': int(item_data['Barcode']),
                     'item_name': item_data['Name'],
-                    'location_barcode': int(location_data['Barcode']),
+                    'location_barcode': int(location_barcode),
                     'location_name': location_data['Name']}
         raise HTTPException(status_code=404,
                             detail=f"Location {location} not found when storing an item")

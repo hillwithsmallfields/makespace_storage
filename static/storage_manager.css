@@ -1,19 +1,28 @@
 <style>
 
 .quick_form {
-    position: Absolute;
-    top: 0px;
-    right: 0px;
-    padding: 1em;
+    position:         Absolute;
+    top:              0px;
+    right:            0px;
+    padding:          1em;
     background-color: white;
-    border-width: 1;
-    border-style: solid;
-    border-color: green;
-    border-radius: 1em;
+    border-width:     1;
+    border-style:     solid;
+    border-color:     green;
+    border-radius:    1em;
 }
 
 .boxed {
     border-width: 1;
+    padding: 4px;
+}
+
+.mover_focus {
+    background-color:   #ff8c00;
+    color:              #98FB98;
+}
+
+.search_focus {
 }
 
 .red_equipment{
@@ -33,26 +42,26 @@
 }
 
 div.types {
-    background-color=#ffff80;
-    border-width: 1;
-    border-style: solid;
-    border-color: green;
-    border-radius: 1em;
+    background-color: #ffff80;
+    border-width:     1;
+    border-style:     solid;
+    border-color:     green;
+    border-radius:    1em;
 }
 
 div.details {
-    background-color=#ffff80;
-    border-width: 1;
-    border-style: solid;
-    border-color: green;
-    border-radius: 1em;
+    background-color: #ffff80;
+    border-width:     1;
+    border-style:     solid;
+    border-color:     green;
+    border-radius:    1em;
 }
 
 div.contents {
-    border-width: 1;
-    border-style: solid;
-    border-color: #ff8c00;
-    border-radius: 1em;
+    border-width:   1em;
+    border-style:   solid;
+    border-color:   #ff8c00;
+    border-radius:  1em;
 }
 
 div.supplies {
@@ -63,55 +72,55 @@ div.supplies {
 }
 
 H1 {
-    font-size:      large;
-    font-style:     normal;
-    font-weight:    bold;
-    padding:        4px;
-    padding-left:   8px;
-    padding-right:  8px;
-    background:     #98FB98;
-    color:          #ff8c00;
-    border-top:     2px solid #ff8c00;
-    border-bottom:  2px solid #ff8c00;
-    border-left:    2px solid #ff8c00;
-    border-right:   2px solid #ff8c00;
-    border-radius:  8px;
+    font-size:         large;
+    font-style:        normal;
+    font-weight:       bold;
+    padding:           4px;
+    padding-left:      8px;
+    padding-right:     8px;
+    background-color:  #98FB98;
+    color:             #ff8c00;
+    border-top:        2px solid #ff8c00;
+    border-bottom:     2px solid #ff8c00;
+    border-left:       2px solid #ff8c00;
+    border-right:      2px solid #ff8c00;
+    border-radius:     8px;
 }
 
 H2 {
-    font-size:      medium;
-    font-style:     normal;
-    font-weight:    bold;
-    padding:        4px;
-    padding-left:   8px;
-    padding-right:  8px;
-    background:     #98FB98;
-    color:          #ff8c00;
-    border-top:     2px solid #ff8c00;
-    border-bottom:  2px solid #ff8c00;
-    border-left:    2px solid #ff8c00;
-    border-right:   2px solid #ff8c00;
-    border-radius:  8px;
+    font-size:         medium;
+    font-style:        normal;
+    font-weight:       bold;
+    padding:           4px;
+    padding-left:      8px;
+    padding-right:     8px;
+    background-color:  #98FB98;
+    color:             #ff8c00;
+    border-top:        2px solid #ff8c00;
+    border-bottom:     2px solid #ff8c00;
+    border-left:       2px solid #ff8c00;
+    border-right:      2px solid #ff8c00;
+    border-radius:     8px;
 }
 
 H3 {
-    font-size:      small;
-    font-style:     normal;
-    font-weight:    bold;
-    padding:        4px;
-    padding-left:   8px;
-    padding-right:  8px;
-    background:     #98FB98;
-    color:          #ff8c00;
-    border-top:     2px solid #ff8c00;
-    border-bottom:  2px solid #ff8c00;
-    border-left:    2px solid #ff8c00;
-    border-right:   2px solid #ff8c00;
-    border-radius:  8px;
+    font-size:         small;
+    font-style:        normal;
+    font-weight:       bold;
+    padding:           4px;
+    padding-left:      8px;
+    padding-right:     8px;
+    background-color:  #98FB98;
+    color:             #ff8c00;
+    border-top:        2px solid #ff8c00;
+    border-bottom:     2px solid #ff8c00;
+    border-left:       2px solid #ff8c00;
+    border-right:      2px solid #ff8c00;
+    border-radius:     8px;
 }
 
 .stock_item {
-    background-color=green;
+    background-color: green;
 }
 
 td.attr_table_label {
@@ -127,10 +136,10 @@ td.attr_table_value {
 }
 
 .explanation {
-  visibility: hidden;
+  visibility:       hidden;
   background-color: #FFC067;
-  z-index: 1;
-  position: absolute;
+  z-index:          1;
+  position:         absolute;
 }
 
 .indirect_definition {
@@ -142,10 +151,10 @@ td.attr_table_value {
 }
 
 .full_location {
-    visibility: hidden;
+    visibility:       hidden;
     background-color: #98FB98;
-    z-index: 1;
-    position: absolute;
+    z-index:          1;
+    position:         absolute;
 }
 
 .active {
@@ -157,21 +166,21 @@ td.attr_table_value {
 }
 
 div.login_status_in {
-    font-size: smaller;
+    font-size:  smaller;
     text-align: right;
 }
 
 div.login_status_out {
-    font-size: smaller;
+    font-size:  smaller;
     text-align: right;
 }
 
 div.logged_in {
-    background: #98FB98;
+    background-color: #98FB98;
 }
 
 div.logged_out {
-    background: #ff8c00;
+    background-color: #ff8c00;
 }
 
 </style>

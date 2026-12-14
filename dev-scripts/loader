@@ -16,7 +16,7 @@ export KEYCLOAK_URL=${KEYCLOAK_URL:-http://127.0.0.1:${KEYCLOAK_PORT:-8080}}
 export STORAGE_CLIENT_ID=${STORAGE_CLIENT_ID:-storage-maintenance}
 export STORAGE_CLIENT_SECRET=${STORAGE_CLIENT_SECRET:-$STORAGE_MAINTENANCE_CLIENT_SECRET}
 
-for kind in types stock-types inventory stock; do
+for kind in types stock-types inventory stock members-property; do
     echo loading $kind
     python3 src/client/storage_client.py load $kind dev-data/initial-$kind.csv
 done

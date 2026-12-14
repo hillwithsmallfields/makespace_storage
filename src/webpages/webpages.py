@@ -631,11 +631,7 @@ def new_inventory():
     item_name = request.form.get('item_name')
     item_type = request.form.get('item_type')
     barcode = request.form.get('barcode')
-    # TODO: add whatever fields are present
-    j = post_form("/new/inventory",
-                  # params={'Name': item_name, 'Type': item_type, 'Barcode': barcode}
-                  params=dict(request.form)
-                  )
+    j = post_form("/new/inventory", params=dict(request.form))
     return titled_page("Creating inventory",
                        [top_heading("Creating inventory"),
                         T.p["Creating inventory with result:", show_json(j)]])
@@ -643,11 +639,7 @@ def new_inventory():
 @app.route("/update/member_property", methods=['post'])
 def new_member_property():
     """Receiver for creating or updating a member property item."""
-    # TODO: add whatever fields are present
-    j = post_form("/update/member_property",
-                  # params={'Barcode': request.form.get('Barcode')}
-                  params=dict(request.form)
-                  )
+    j = post_form("/update/member_property", params=dict(request.form))
     return titled_page("Created member property record",
                        [top_heading("Created member property record"),
                         T.p["Creating member property with result:", show_json(j)]])
@@ -829,7 +821,6 @@ def add_details_panels(page, item_name, kind='inventory'):
                  switchable_panel(switcher_id='display_or_edit_switcher',
                                   panels={
                                       'display': displayed_fields,
-                                      # TODO: can I integrate the following with inventory_create_or_edit_form?
                                       'edit': T.form(action=f"/update/{kind}_item", method='post')[
                                           T.table[form_fields(fields, values)],
                                           T.input(type='hidden', name='item_name', value=item_name),
@@ -874,7 +865,8 @@ def type_item_home(typename):
                 order=['display', 'edit'],
                 buttons_side='top',
                 initial='display'))
-    # TODO: add supplies for this type
+    if (supplies := get_json(f"/supplies/{typename}")):
+        add_supplies_details(page, supplies)
     add_related_types(typename, page)
     page.append([T.h2[f'Items of type "{typename} and of its subtypes"'],
                  list_for_type(typename)])

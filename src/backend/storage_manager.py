@@ -132,14 +132,28 @@ MEMBER_PROPERTY_FIELDS = [
 STOCK_FIELDS = [
     ['Barcode', "*The barcode of the item."],
     ["Locations", "*The locations in which this type of stock is stored."],
-    "Supplier", "Supplier_URL",
-    ["Minimum_stock", "*The stock level that triggers a re-order (not implemented yet)."],
-    ["Order_size", "*The order size to put in (once we have implemented assisted ordering)."],
-    ["Selling_on_price", "*Defined for items we sell on to members, such as food, and laser stock."],
+    "Supplier",
+    "Supplier_URL",
 ]
 
 STOCKTYPE_FIELDS = [
-    "Supplier", "Supplier_URL",
+    ["Minimum_stock", "*The stock level that triggers a re-order (not implemented yet)."],
+    ["Order_size", "*The order size to put in (once we have implemented assisted ordering)."],
+    ["Selling_on_price", "*Defined for items we sell on to members, such as food, and laser stock."],
+    "Supplier",
+    "Supplier_URL",
+    "allergens",
+    "added-sugars_100g",
+    "carbohydrates_100g",
+    "energy-kcal_100g",
+    "energy-kj_100g",
+    "fat_100g",
+    "fiber_100g",
+    "proteins_100g",
+    "salt_100g",
+    "saturated-fat_100g",
+    "sodium_100g",
+    "sugars_100g",
 ]
 
 _database_client = None
@@ -336,17 +350,17 @@ def lookup(name_or_barcode):
         return result
 
     if (item := inventory_data().find_one({'Name': name_or_barcode})):
-        print("looked up name in inventory and got", item)
         return mark_kind(item, 'inventory')
+
+    # look in stock_types before we look in stock (which is just the levels)
+    if (item := stock_types_data().find_one({'Name': name_or_barcode})):
+        return mark_kind(item, 'stocktype')
 
     if (item := stock_data().find_one({'Name': name_or_barcode})):
         return mark_kind(item, 'stock')
 
     if (item := types_data().find_one({'Name': name_or_barcode})):
         return mark_kind(item, 'type')
-
-    if (item := stock_types_data().find_one({'Name': name_or_barcode})):
-        return mark_kind(item, 'stocktype')
 
     return None
 
@@ -681,9 +695,26 @@ async def suggested_fields():
 
 KEYWORD_ARGUMENT = None
 
+@storage_manager.post("/update/stocktype_item")
+async def update_stocktype_item(request: Request):
+
+    def update_stocktype_item_inner(Name=KEYWORD_ARGUMENT, **kwargs):
+        r = stock_types_data().find_one({'Name': Name})
+        print("result of stock type update:", r)
+        return r
+
+    form = await request.form()
+
+    print("update_stocktype_item with form values:")
+    for k, v in form.items():
+        print(k, "is", v)
+    print("---")
+
+    return update_stocktype_item_inner(**form)
+    
 @storage_manager.post("/update/inventory_item")
 async def update_inventory_item(request: Request):
-    """Make a new inventory item."""
+    """Update or create an inventory item."""
 
     def update_inventory_inner(Barcode=KEYWORD_ARGUMENT, **kwargs):
         """The argument names are capitalised because we get them directly from a data row,
@@ -751,9 +782,9 @@ async def link_stock_type(request: Request):
                               type_name=KEYWORD_ARGUMENT,
                               location=KEYWORD_ARGUMENT,
                               quantity=KEYWORD_ARGUMENT,
-                              **_kwargs):
+                              **kwargs):
         r = stock_types_data().update_one({'Barcode': barcode},
-                                          {'$set': {'Name': type_name}},
+                                          {'$set': {'Name': type_name} | kwargs},
                                           upsert=True)
         data = stock_data()
         if location:
@@ -869,6 +900,11 @@ async def stock_levels(item):
                          for s in stock_data().find({'Name': item})}}
     print("stock_levels returning", result)
     return result
+
+@storage_manager.get("/stock_details/{item}")
+async def stock_details(item):
+    """Return the details of a stock item."""
+    return tidy_dictionary(stock_types_data().find_one({'Name': item}))
 
 @storage_manager.post("/update/stock")
 async def update_stock(request: Request):
@@ -1023,8 +1059,10 @@ def item_attribute(item, attr, local_only=None):
     The result is a tuple of the value and the type that defined it."""
     print("item_attribute on", item)
     item_dict = lookup(item)
+    print("no item found")
     if item_dict is None:
         return (None, False)
+    print("item kind is", item_dict['kind'])
     if attr in item_dict and item_dict[attr]:
         print(attr, "defined locally")
         return (item_dict[attr], True)

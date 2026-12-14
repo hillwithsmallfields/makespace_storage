@@ -358,7 +358,7 @@ class StorageClient:
 
     def dump(self, kind: str) -> str:
         """CSV text of a whole collection: kind is one of
-        'types', 'stock-types', 'inventory', 'stock'."""
+        'types', 'stock-types', 'inventory', 'stock', 'members-property'."""
         return self.request("GET", f"/dump-{kind}").text
 
     # -- writing (login needed) --
@@ -381,7 +381,7 @@ class StorageClient:
 
     def load(self, kind: str, csv_text: str) -> dict:
         """Load CSV rows into a collection (admin only).
-        kind is one of 'types', 'stock-types', 'inventory', 'stock'."""
+        kind is one of 'types', 'stock-types', 'inventory', 'stock', 'members-property'."""
         return self.request("POST", f"/load-{kind}", data=csv_text.encode("utf-8"),
                             headers={"Content-Type": "text/csv"}).json()
 
@@ -391,7 +391,7 @@ class StorageClient:
 
     def empty(self, kind: str) -> dict:
         """Delete all the contents of a collection (admin only).
-        kind is one of 'types', 'stock-types', 'inventory', 'stock'."""
+        kind is one of 'types', 'stock-types', 'inventory', 'stock', 'members-property'."""
         return self.request("POST", f"/empty-{kind}").json()
 
 # ---------------------------------------------------------------------------
@@ -408,12 +408,12 @@ def main() -> int:
     get = sub.add_parser("get", help="GET an API path and print the JSON")
     get.add_argument("path")
     load = sub.add_parser("load", help="load a CSV file into a collection (admin)")
-    load.add_argument("kind", choices=["types", "stock-types", "inventory", "stock"])
+    load.add_argument("kind", choices=["types", "stock-types", "inventory", "stock", "members-property"])
     load.add_argument("file")
     dump = sub.add_parser("dump", help="print a collection as CSV")
-    dump.add_argument("kind", choices=["types", "stock-types", "inventory", "stock"])
+    dump.add_argument("kind", choices=["types", "stock-types", "inventory", "stock", "members-property"])
     empty = sub.add_parser("empty", help="empty a collection")
-    empty.add_argument("kind", choices=["types", "stock-types", "inventory", "stock"])
+    empty.add_argument("kind", choices=["types", "stock-types", "inventory", "stock", "members-property"])
     args = parser.parse_args()
 
     client = StorageClient.from_environment(interactive=args.login)

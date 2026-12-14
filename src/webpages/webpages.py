@@ -75,8 +75,13 @@ def top_heading(text, **kwargs):
 
 def quick_form(current_item=None,
                previous_destination=None,
+               focus_mover=False,
                item_page=False):
     """Return the quick access search form that goes at the top of each page."""
+
+    def autofocus(yes):
+        return {'autofocus': True} if yes else {}
+
     return T.div(class_='quick_form')[
         login_status(),
         T.div(class_='finder')[
@@ -84,7 +89,7 @@ def quick_form(current_item=None,
                 T.fieldset[
                     T.legend["Item finder"],
                     T.label(for_="item")["Name or barcode"],
-                    T.input(type="text", name="item", id="item_to_find", autofocus=True),
+                    T.input(type="text", name="item", id="item_to_find", **autofocus(not focus_mover)),
                     T.button(type='submit')["Find item"]]]],
             (T.div(class_='mover')[
                 T.form(action="/move", method='post')[
@@ -96,7 +101,7 @@ def quick_form(current_item=None,
                                                else "")],
                     T.input(type="hidden", name="current_item", value=current_item or ""),
                     T.input(type="hidden", name="default_destination", value=previous_destination or ""),
-                    T.input(type="text", name="destination", id="destination"),
+                    T.input(type="text", name="destination", id="destination", **autofocus(focus_mover)),
                     T.button(type='submit')["Move item"]]]]
              if (logged_in()
                  and item_page
@@ -473,7 +478,6 @@ def update():
     """Receiver address for inventory_create_or_edit_form."""
     post_form("/update/inventory_item", params={
         k: v for k, v in request.form.items() if (v and k != 'referring_page')})
-    # return redirect(request.form.get('referring_page'))
     return redirect(f"/item/{request.form.get('Barcode')}")
 
 def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
@@ -566,9 +570,10 @@ def link_stock_type():
                 T.h2["Returned value"],
                 show_json(result)])
 
-def is_numeric(text):
-    """Return whether a string is the representation of an integer."""
-    return re.match("^[0-9]+$", text)
+def is_numeric(whatever):
+    """Return whether the input is the representation of an integer."""
+    return (isinstance(whatever, int)
+            or (isinstance(whatever, str) and re.match("^[0-9]+$", whatever)))
 
 @app.route("/new/<hint>/<item>")
 def create_something_page(hint, item):
@@ -767,8 +772,22 @@ def location_text(location):
     return [T.span(class_='location')[T.a(href=f"/item/{location}")[details['details']['Name']],
                                       T.span(class_='full_location')[details['details']['Location']]]]
 
+def stock_adjuster_form(item, location, count, selling_on_price=None):
+    """Return a stock adjuster form."""
+    return T.form(action="/update/stock", method='post')[
+        T.input(type='text', name='delta', value="1"),
+        T.input(type='submit', name='action', value='-'),
+        T.input(type='submit', name='action', value='='),
+        T.input(type='submit', name='action', value='+'),
+        T.input(type='submit', name='action', value=f'£{selling_on_price}') if selling_on_price else None,
+        T.input(type='hidden', name='referring_page', value=request.url),
+        T.input(type='hidden', name='stock_item', value=item),
+        T.input(type='hidden', name='location', value=location),
+        T.input(type='hidden', name='existing', value=str(count)),
+    ]
+
 def add_stock_table(page, item, levels=None):
-    """Add to a page a table describing the stock held in this location."""
+    """Add to a page a table describing the locations this item is held in."""
     editable = logged_in()
     selling_on_price = get_attribute(item, 'Selling_on_price')
     if not levels:
@@ -780,17 +799,8 @@ def add_stock_table(page, item, levels=None):
                 T.td(class_="stock_item attr_table_label")[
                     location_text(location) if location else T.span(class_="please_add")["Please set a location"]],
                 T.td[str(count)],
-                None if not editable else T.td[T.form(action="/update/stock", method='post')[
-                    T.input(type='text', name='delta', value="1"),
-                    T.input(type='submit', name='action', value='-'),
-                    T.input(type='submit', name='action', value='='),
-                    T.input(type='submit', name='action', value='+'),
-                    T.input(type='submit', name='action', value=f'£{selling_on_price}') if selling_on_price else None,
-                    T.input(type='hidden', name='referring_page', value=request.url),
-                    T.input(type='hidden', name='stock_item', value=item),
-                    T.input(type='hidden', name='location', value=location),
-                    T.input(type='hidden', name='existing', value=str(count)),
-                ]], T.span(class_='price')[str(selling_on_price)] if selling_on_price else None]
+                None if not editable else T.td[stock_adjuster_form(item, location, count, selling_on_price)],
+                T.span(class_='price')[str(selling_on_price)] if selling_on_price else None]
               for location, count in levels.items()]]])
     page.append(T.div[
         T.h2["Add new storage location for ", item],
@@ -872,11 +882,18 @@ def type_item_home(typename):
                        T.div(class_="types_page")[page],
                        body_params={'onload': "select_version('display_or_edit_types_switcher', 'display');"})
 
+def barcode_membership(barcode):
+    return int(("%013d" % barcode)[3:9])
+
+def barcode_member_item_number(barcode):
+    return int(("%013d" % barcode)[9:13])
+
 @app.route("/inventory/<item>")
 def inventory_item_home(item, api_res=None):
     """Return a page describing an inventory item."""
     if api_res is None:
         api_res = get_json(f"/item/{item}")
+    from_barcode = is_numeric(item)
     details = get_json(f"/details/{item}")
     item_name = api_res['name']
     item_type = api_res['type']
@@ -890,7 +907,7 @@ def inventory_item_home(item, api_res=None):
                         T.span(class_=equipment_class)[equipment_class, " equipment"]])
     summary.append(".")
     page = [T.div[top_heading("Inventory item: " + title,
-                              class_=f"{equipment_class}_equipment" or "other"),
+                              class_='mover_focus' if from_barcode and logged_in() else 'search_focus'),
                   T.p[summary]]]
     panels = []
     if (picture := get_attribute(item, 'picture', local_only=False)):
@@ -904,14 +921,24 @@ def inventory_item_home(item, api_res=None):
             T.ul[[T.li[T.span(class_="inv_item")[T.a(href=f"/item/{dweller['Name']}")[dweller['Name']]]]
                   for dweller in inventory]]])
     if (member_property := contents['member_property']):
-        panels.append(T.div[T.h2["Member property"]],
-                      T.p[str(member_property)] # TODO: display this data properly
-                      )
+        panels.append(T.div[T.h2["Member property"],
+                            T.table[T.tr[T.th["Barcode"], T.th["Member"], T.th["#"], T.th["Description"], T.th["Arrival date"],],
+                                    [[T.tr[T.td[prop['Barcode']],
+                                           T.td[barcode_membership(prop['Barcode'])],
+                                           T.td[barcode_member_item_number(prop['Barcode'])],
+                                           T.td[prop['Description']],
+                                           T.td[prop['Arrival_date']]]
+                                      for prop in member_property]]]])
     if (stock_contents := contents['stock']):
-        panels.append(T.div[T.h2["Stock contents"],
-                          T.table[[T.tr[T.td(class_="stock_item")[T.a(href=f"/stock/{dweller['Name']}")[dweller['Name']]],
-                                        T.td[str(dweller['Quantity'])]]
-                                for dweller in stock_contents]]])
+        panels.append(
+            T.div[T.h2["Stock contents"],
+                  T.table[T.tr[T.th["Item"], T.th["Quantity"], T.th["Minimum stock"], T.th["Order size"], T.th["Actions"]],
+                          [T.tr[T.td(class_="stock_item")[T.a(href=f"/stock/{dweller['Name']}")[dweller['Name']]],
+                                T.td[str(dweller['Quantity'])],
+                                T.td[str(dweller.get("Minimum_stock", 0))],
+                                T.td[str(dweller.get("Order_size", 0))],
+                                T.td[stock_adjuster_form(dweller['Name'], item_name, dweller['Quantity'])]]
+                                     for dweller in stock_contents]]])
     if (types := details.get('types')):
         panels.append(wrap_box(T.div[T.h2["Types"],
                                      T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{t}")[t]]] for t in types]]],
@@ -920,7 +947,9 @@ def inventory_item_home(item, api_res=None):
     page.append(wrap_box(*panels))
     return titled_page(title, page,
                        body_params={'onload': "main_page_setup();"},
-                       header_params={'current_item': item_name, 'item_page': True})
+                       header_params={'current_item': item_name,
+                                      'item_page': True,
+                                      'focus_mover': from_barcode})
 
 @app.route("/stock/<stocktype>")
 def stock_item_home(stocktype):

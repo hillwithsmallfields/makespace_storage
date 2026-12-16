@@ -76,7 +76,8 @@ def top_heading(text, **kwargs):
 def quick_form(current_item=None,
                previous_destination=None,
                focus_mover=False,
-               item_page=False):
+               item_page=False,
+               stock_page=False):
     """Return the quick access search form that goes at the top of each page."""
 
     def autofocus(yes):
@@ -92,19 +93,23 @@ def quick_form(current_item=None,
                     T.input(type="text", name="item", id="item_to_find", **autofocus(not focus_mover)),
                     T.button(type='submit')["Find item"]]]],
             (T.div(class_='mover')[
-                T.form(action="/move", method='post')[
+                T.form(action="/move" if item_page else "/update_stock",
+                       method='post')[
                 T.fieldset[
                     T.legend["Item mover"],
                     T.label(for_="destination")["Destination"
                                                 + (f" (default {previous_destination})"
                                                if previous_destination
                                                else "")],
-                    T.input(type="hidden", name="current_item", value=current_item or ""),
-                    T.input(type="hidden", name="default_destination", value=previous_destination or ""),
-                    T.input(type="text", name="destination", id="destination", **autofocus(focus_mover)),
+                    T.input(type='text', name='destination', id='destination', **autofocus(focus_mover)),
+                    [T.label(for_='quantity')["Quantity"],
+                     T.input(type='text', name='quantity', value="1"),
+                     T.input(type='hidden', name='adjustment', value='+')] if stock_page else [],
+                    T.input(type='hidden', name='current_item', value=current_item or ''),
+                    T.input(type='hidden', name='default_destination', value=previous_destination or ""),
                     T.button(type='submit')["Move item"]]]]
              if (logged_in()
-                 and item_page
+                 and (item_page or stock_page)
                  and current_item
                  and ((not is_fixed(current_item))
                       or am_admin()))
@@ -485,6 +490,8 @@ def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=Tr
     fields = get_json("/suggested_fields")['member_property']
     values = get_attributes(item_name, fields) if get_existing else {}
     values['Arrival_date'] = datetime.date.today().isoformat()
+    if barcode:
+        values['Barcode'] = barcode
     return T.div[T.form(action="/update/member_property", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
         T.table[form_fields(fields, values)],
@@ -521,7 +528,7 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
             T.table[form_fields(fields, existing_values)],
             T.button(type='submit')["Update type" if get_existing else "Create type"]]]
 
-def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True):
+def stock_link_barcode_to_stock_type_form(item_name, barcode):
     """Return a form to link a barcode to a stock type."""
     public_data = (barcode_lookup.get_openfoodfacts(barcode, flat=True)
                    or barcode_lookup.get_openproductfacts(barcode)
@@ -535,7 +542,8 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True)
         T.table[T.tr[T.td[T.label(for_='barcode')["Barcode:"]],
                      T.td[T.input(type='text', name='barcode', value=str(barcode))]],
                 T.tr[T.td[T.label(for_='type_name')["Type name:"]],
-                     T.td[type_selector(name='type_name', kind='stock-', extra=["New stock type"])]],
+                     T.td[type_selector(name='type_name', kind='stock-',
+                                        old_value=item_name, extra=["New stock type"])]],
                 T.tr[T.td[T.label(for_='new_stock_type')["New stock type"]],
                      T.td[T.input(type='text', name='new_stock_type',
                                   value=public_data.get('name', ""))]],
@@ -597,7 +605,7 @@ def create_something_page(hint, item):
                                        'member_property': member_property_create_or_edit_form(item, barcode, False),
                                        'type': inventory_type_create_or_edit_form(item, False),
                                        'stocktype': stock_type_create_or_edit_form(item, False),
-                                       'stockcode': stock_link_barcode_to_stock_type_form(item, barcode, False)},
+                                       'stockcode': stock_link_barcode_to_stock_type_form(item, barcode)},
                                labels={'inventory': "Inventory item",
                                        'member_property': "Member property",
                                        'type': "Inventory type",
@@ -606,7 +614,7 @@ def create_something_page(hint, item):
                                order=['inventory', 'member_property', 'type', 'stocktype', 'stockcode'],
                                buttons_side='top',
                                initial=hint or 'inventory')],
-        body_params={'onload': f"select_version('creator_switcher', '{hint or inventory}');"})
+        body_params={'onload': f"select_version('creator_switcher', '{hint or 'inventory'}');"})
 
 @app.route("/update/type", methods=['post'])
 def update_type():
@@ -625,7 +633,7 @@ def new_inventory():
     barcode = request.form.get('barcode')
     j = post_form("/new/inventory", params=dict(request.form))
     return titled_page("Creating inventory",
-                       [top_heading("Creating inventory"),
+                       [top_heading(f"Creating inventory item {item_name} of type {item_type} with barcode {barcode}"),
                         T.p["Creating inventory with result:", show_json(j)]])
 
 @app.route("/update/member_property", methods=['post'])
@@ -709,13 +717,13 @@ def describe():
 def update_stock():
     """Update the stock level of a stock item in a given location."""
     referring_page = request.form.get('referring_page')
-    action = request.form.get('action')
+    adjustment = request.form.get('adjustment')
     delta = request.form.get('delta')
     stock_item = request.form.get('stock_item')
     location = request.form.get('location')
     existing = request.form.get('existing')
     post_form("/update/stock", params={
-        'action': action,
+        'adjustment': adjustment,
         'delta': delta,
         'stock_item': stock_item,
         'location': location,
@@ -760,10 +768,10 @@ def stock_adjuster_form(item, location, count, selling_on_price=None):
     """Return a stock adjuster form."""
     return T.form(action="/update/stock", method='post')[
         T.input(type='text', name='delta', value="1"),
-        T.input(type='submit', name='action', value='-'),
-        T.input(type='submit', name='action', value='='),
-        T.input(type='submit', name='action', value='+'),
-        T.input(type='submit', name='action', value=f'£{selling_on_price}') if selling_on_price else None,
+        T.input(type='submit', name='adjustment', value='-'),
+        T.input(type='submit', name='adjustment', value='='),
+        T.input(type='submit', name='adjustment', value='+'),
+        T.input(type='submit', name='adjustment', value=f'£{selling_on_price}') if selling_on_price else None,
         T.input(type='hidden', name='referring_page', value=request.url),
         T.input(type='hidden', name='stock_item', value=item),
         T.input(type='hidden', name='location', value=location),
@@ -791,7 +799,7 @@ def add_stock_table(page, item, levels=None):
         T.form(action="/update/stock", method='post')[
             T.input(type='hidden', name='referring_page', value=request.url),
             T.input(type='hidden', name='stock_item', value=item),
-            T.input(type='hidden', name='action', value='+'),
+            T.input(type='hidden', name='adjustment', value='+'),
             T.table[T.tr[T.td[T.label(for_='location')["Location"]],
                          T.td[location_selector(field_name='location', item_type=item)]],
                     T.tr[T.td[T.label(for_='delta')["Quantity"]],
@@ -866,10 +874,13 @@ def type_item_home(typename):
                        T.div(class_="types_page")[page],
                        body_params={'onload': "select_version('display_or_edit_types_switcher', 'display');"})
 
-def barcode_membership(barcode):
+def barcode_membership_number(barcode):
+    """Return the membership number part of a member's property barcode."""
     return int(("%013d" % barcode)[3:9])
 
 def barcode_member_item_number(barcode):
+    """Return the part of a member's property barcode that the member uses to distinguish between the items
+    that they have brought in."""
     return int(("%013d" % barcode)[9:13])
 
 @app.route("/inventory/<item>")
@@ -881,7 +892,6 @@ def inventory_item_home(item, api_res=None):
     details = get_json(f"/details/{item}")
     item_name = api_res['name']
     item_type = api_res['type']
-    barcode = details['details']['Barcode']
     title = f"{item_name} ({item_type})"
     summary = [item_name, " is an inventory item ",
                summarise_location(details['nest']),
@@ -908,7 +918,7 @@ def inventory_item_home(item, api_res=None):
         panels.append(T.div[T.h2["Member property"],
                             T.table[T.tr[T.th["Barcode"], T.th["Member"], T.th["#"], T.th["Description"], T.th["Arrival date"],],
                                     [[T.tr[T.td[prop['Barcode']],
-                                           T.td[barcode_membership(prop['Barcode'])],
+                                           T.td[barcode_membership_number(prop['Barcode'])],
                                            T.td[barcode_member_item_number(prop['Barcode'])],
                                            T.td[prop['Description']],
                                            T.td[prop['Arrival_date']]]
@@ -916,7 +926,7 @@ def inventory_item_home(item, api_res=None):
     if (stock_contents := contents['stock']):
         panels.append(
             T.div[T.h2["Stock contents"],
-                  T.table[T.tr[T.th["Item"], T.th["Quantity"], T.th["Minimum stock"], T.th["Order size"], T.th["Actions"]],
+                  T.table[T.tr[T.th["Item"], T.th["Quantity"], T.th["Minimum stock"], T.th["Order size"], T.th["Adjustments"]],
                           [T.tr[T.td(class_="stock_item")[T.a(href=f"/stock/{dweller['Name']}")[dweller['Name']]],
                                 T.td[str(dweller['Quantity'])],
                                 T.td[str(dweller.get("Minimum_stock", 0))],
@@ -926,7 +936,7 @@ def inventory_item_home(item, api_res=None):
     if (types := details.get('types')):
         panels.append(wrap_box(T.div[T.h2["Types"],
                                      T.ul[[T.li[T.span(class_="type")[T.a(href=f"/type/{t}")[t]]] for t in types]]],
-                               T.img(src=f"/barcode/{barcode}")))
+                               T.img(src=f"/barcode/{details['details']['Barcode']}")))
     add_details_panels(panels, item_name, api_res['kind'])
     page.append(wrap_box(*panels))
     return titled_page(title, page,
@@ -944,13 +954,17 @@ def stock_item_home(stocktype):
     except requests.exceptions.HTTPError:
         return titled_page(stocktype,
                            [top_heading("No such stock: " + stocktype,
-                                        class_='mover_focus' if from_barcode and logged_in() else 'search_focus'),
+                                        ),
                             T.p["Stock type ", stocktype , " not found"]])
-    page = [T.div[top_heading("Stock: " + stocktype)]]
+    page = [T.div[top_heading("Stock: " + stocktype,
+                              class_='mover_focus' if from_barcode and logged_in() else 'search_focus')]]
     add_stock_table(page, stocktype, levels=data['levels'])
-    details = get_json(f"/stock_details/{stocktype}")
+    # details = get_json(f"/stock_details/{stocktype}") # TODO: what was I going to use these for?
     add_details_panels(page, stocktype, 'stocktype')
     return titled_page(stocktype, page,
+                       header_params={'stock_page': True,
+                                      'current_item': stocktype,
+                                      'focus_mover': from_barcode},
                        body_params={'onload': "main_page_setup();"})
 
 # These are the functions to call to make "home" pages for various

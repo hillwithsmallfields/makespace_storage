@@ -10,13 +10,13 @@ import re
 import random
 import urllib
 
-from typing import Annotated, Any
+from typing import Annotated
 
 import decouple
 import pymongo
 
 from bson.objectid import ObjectId
-from fastapi import Depends, FastAPI, HTTPException, Request, Form, Body
+from fastapi import Depends, FastAPI, HTTPException, Request, Form
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -272,7 +272,7 @@ def id_to_name(barcode):
     """Return the name of an item with the given barcode."""
     return inventory_data().find_one({'Barcode': barcode})['Name']
 
-VIRTUAL_BARCODE_ISSUE_FORMAT = "042%5d00000"
+VIRTUAL_BARCODE_ISSUE_FORMAT = "0429999%6d"
 
 def next_dummy_barcode():
     """Return the next dummy barcode."""
@@ -715,7 +715,9 @@ KEYWORD_ARGUMENT = None
 @storage_manager.post("/update/stocktype_item")
 async def update_stocktype_item(request: Request):
 
-    def update_stocktype_item_inner(Name=KEYWORD_ARGUMENT, **kwargs):
+    """Update the record of a stocktype item."""
+
+    def update_stocktype_item_inner(Name=KEYWORD_ARGUMENT, **_kwargs):
         r = stock_types_data().find_one({'Name': Name})
         print("result of stock type update:", r)
         return r
@@ -740,7 +742,7 @@ async def update_inventory_item(request: Request):
             if not is_barcode(Barcode):
                 if not kwargs.get('Name'):
                     kwargs['Name'] = Barcode
-                Barcode = int(VIRTUAL_BARCODE_ISSUE_FORMAT % random.randint(0, 99999))
+                Barcode = int(VIRTUAL_BARCODE_ISSUE_FORMAT % random.randint(0, 999999))
             r = inventory_data().update_one({'Barcode': int(Barcode)},
                                             {'$set': filter_empties(convert_dict_entries(kwargs))},
                                             upsert=True)
@@ -760,6 +762,8 @@ async def update_inventory_item(request: Request):
 
 @storage_manager.post("/update/member_property")
 async def update_member_property(request: Request):
+
+    """Update the record of an item of member property."""
 
     def update_member_property_inner(Barcode=KEYWORD_ARGUMENT, **fields):
         barcode = str(Barcode)
@@ -930,21 +934,21 @@ async def stock_details(item):
 async def update_stock(request: Request):
     """Update the records of a stock type stored in a location."""
 
-    def update_stock_inner(action=KEYWORD_ARGUMENT,
+    def update_stock_inner(adjustment=KEYWORD_ARGUMENT,
                            delta=KEYWORD_ARGUMENT,
                            location=KEYWORD_ARGUMENT,
                            stock_item=KEYWORD_ARGUMENT,
                            **_kwargs):
         location = lookup(location)['Barcode']
         delta = int(delta)
-        selling = action.startswith("£")
-        delta = delta * (-1 if (action[0] == '-' or selling) else 1)
+        selling = adjustment.startswith("£")
+        delta = delta * (-1 if (adjustment[0] == '-' or selling) else 1)
         data = stock_data()
         filter_query = {'Name': stock_item,
                   'Location': location}
         if data.find_one(filter_query):
             print("already got a stock row for name", stock_item, "and location", location)
-            if action == '=':
+            if adjustment == '=':
                 data.update_one(filter_query,
                                 {'$set': {'Quantity': delta}},
                                 upsert=True)
@@ -1121,14 +1125,6 @@ def attributes_defined_by_type(typename):
     The result format is the same as that of /attributes."""
     found = types_data().find_one({'Name': typename})
     return tidy_dictionary(found).items() if found else None
-
-@storage_manager.post("/update/inventory_item")
-async def update_inventory_item(payload: dict[str, Any] = Body(...)):
-    item_name = payload.pop('item_name')
-    inventory_data().update_one({'Name': item_name}, # TODO: identify it by barcode rather than name
-                                {'$set': dict(payload.items())},
-                                upsert=True)
-    return {'updated': item_name}
 
 @storage_manager.get("/contents/{location}")
 async def list_contents(location, recursive:bool = False):

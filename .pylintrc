@@ -1,0 +1,5 @@
+[MESSAGES CONTROL]
+disable=unspecified-encoding, consider-using-f-string, too-many-lines, too-many-locals, global-statement, invalid-name
+
+[FORMAT]
+max-line-length=132

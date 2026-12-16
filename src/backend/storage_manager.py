@@ -40,14 +40,19 @@ storage_manager.add_middleware(
 BARCODE_REGEXP = re.compile("^[0-9]{1,13}$")
 DUMMY_BARCODE_BASE = "099000000000"
 
+def optional_leading_zero(string):
+    return string[0] + "?" + string[1:]
+
 # For things that are part of Makespace:
-INVENTORY_BARCODE_BASE = "042000000000"
-INVENTORY_BARCODE_REGEXP = re.compile("^0?42[0-9]{10}$")
+INVENTORY_PREFIX = "042"
+INVENTORY_BARCODE_BASE = INVENTORY_PREFIX + "000000000"
+INVENTORY_BARCODE_REGEXP = re.compile("^" + optional_leading_zero(INVENTORY_PREFIX) + "[0-9]{10}$")
 
 # For things that members have brought in:
-MEMBER_ITEMS_BARCODE_BASE = "048000000000"
+MEMBER_ITEM_PREFIX = "048"
+MEMBER_ITEMS_BARCODE_BASE = MEMBER_ITEM_PREFIX + "000000000"
 # split the digits into member number (6 digits) and item number (4 digits):
-MEMBER_ITEMS_BARCODE_REGEXP = re.compile("^0?44([0-9]{6})([0-9]{4})$")
+MEMBER_ITEMS_BARCODE_REGEXP = re.compile("^" + optional_leading_zero(MEMBER_ITEM_PREFIX) + "([0-9]{6})([0-9]{4})$")
 
 # TODO: member numbers DB?  Or get the authorisation system to do all of that?
 
@@ -785,7 +790,7 @@ async def update_member_property(request: Request):
 async def update_type(request: Request):
     """Update a type (for inventory items)."""
 
-    def update_type_inner(type_name=KEYWORD_ARGUMENT, **fields):
+    def update_type_inner(Name=KEYWORD_ARGUMENT, **fields):
         r = types_data().update_one({'Name': type_name},
                                     {'$set': filter_empties(convert_dict_entries(fields))},
                                     upsert=True)

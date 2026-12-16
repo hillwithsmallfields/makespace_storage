@@ -410,8 +410,12 @@ def form_fields(fieldnames, values_dict):
     See `display_fields` for details of what can be in a descriptor."""
 
     def editor(descr, value, admin):
-        value_text = str(value) if isinstance(value, (str, int)) else (value[0] or "")
-        value_provenance = value[1] if isinstance(value, list) else None
+        value_text = (str(value)
+                      if isinstance(value, (str, int))
+                      else (value[0]
+                            if isinstance(value, list) and len(value) > 0
+                            else ""))
+        value_provenance = value[1] if isinstance(value, list) and len(value) > 1 else None
         indirect = isinstance(value_provenance, str)
         field_name = descr if isinstance(descr, str) else descr[0]
         admin_only = field_name.startswith("admin:")
@@ -622,7 +626,7 @@ def update_type():
     params = dict(request.form.items())
     j = post_form("/update/type", params=params)
     return titled_page("Updated type",
-                       [top_heading("Updated type " + params['type_name']),
+                       [top_heading("Updated type " + params['Name']),
                         T.p["Updated type with result:", show_json(j)]])
 
 @app.route("/new/inventory", methods=['post'])

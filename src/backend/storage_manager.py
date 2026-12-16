@@ -89,7 +89,6 @@ INVENTORY_FIELDS = [
     ['Name', "*The name of the item"],
     ['Location', "*The immediately surrounding location of the item.", 'location'],
     ["Type", "*The type of the item", 'type'],
-    ["Supplies", "*Semicolon-separated list of stock type names of supplies.", 'supplies'],
     ["Picture", "*The URL of an image to display inline."],
     ["Description", "A short free-text description of the item."],
     ["Equipment_class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
@@ -115,6 +114,7 @@ TYPES_FIELDS = [
     ['Name', "*The name of the type."],
     ['Parent', "*The name of the parent type.", 'type'],
     ["Equipment_class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
+    ["Supplies", "*Semicolon-separated list of stock type names of supplies.", 'supplies'],
     ['admin:Admins', "*A list of membership numbers to treat as admin for this type and its subtypes."],
     ['admin:Users', "A list of identifiers of people approved to use a type of equipment."],
     ['admin:Owners', "A list of identifiers of owners of a type of equipment."],
@@ -350,10 +350,12 @@ def lookup(name_or_barcode):
         return result
 
     if (item := inventory_data().find_one({'Name': name_or_barcode})):
+        print("lookup found", name_or_barcode, "in inventory names")
         return mark_kind(item, 'inventory')
 
     # look in stock_types before we look in stock (which is just the levels)
     if (item := stock_types_data().find_one({'Name': name_or_barcode})):
+        print("lookup found", name_or_barcode, "in stock types")
         return mark_kind(item, 'stocktype')
 
     if (item := stock_data().find_one({'Name': name_or_barcode})):
@@ -376,6 +378,14 @@ def lookup(name_or_barcode):
         return mark_kind(item, 'stocktype')
 
     return None
+
+def tidy_dictionary(dictionary):
+    """Return a copy of a dictionary with empty strings removed.
+    MongoDB ObjectIds are also removed."""
+    return ({k: v for k, v in dictionary.items()
+             if v != "" and not isinstance(v, ObjectId)}
+            if dictionary
+            else {})
 
 def direct_contents(location_barcode, collection):
     """Return a list of things that have the given barcode as their location."""
@@ -426,12 +436,6 @@ def locations_for(typename):
 def by_name(collection):
     """Return a dictionary of a collection's contents, with the names as the keys."""
     return {entry['Name']: entry for entry in collection.find({})}
-
-def tidy_dictionary(dictionary):
-    """Return a copy of a dictionary with empty strings removed.
-    MongoDB ObjectIds are also removed."""
-    return {k: v for k, v in dictionary.items()
-            if v != "" and not isinstance(v, ObjectId)}
 
 def fill_out_location(location_name):
     """Fill out an immediate location with its surrounding locations.
@@ -861,7 +865,10 @@ async def item_home(item, request: Request):
 async def supplies(item):
     """Return the supplies for an item."""
     print("getting supplies for", item)
-    supply_types = [s.strip() for s in lookup(item).get('Supplies', "").split(';') if s]
+    raw = lookup(item)
+    if not raw:
+        return {}
+    supply_types = [s.strip() for s in raw.get('Supplies', "").split(';') if s]
     print("supply types are", supply_types)
     all_stock_types = stock_types_data()
     return {supply_type: {defn.get('description') or defn.get('Barcode', "")
@@ -1070,14 +1077,10 @@ def item_attribute(item, attr, local_only=None):
     The item may be specified by name or by barcode.
 
     The result is a tuple of the value and the type that defined it."""
-    print("item_attribute on", item)
     item_dict = lookup(item)
-    print("no item found")
     if item_dict is None:
         return (None, False)
-    print("item kind is", item_dict['kind'])
     if attr in item_dict and item_dict[attr]:
-        print(attr, "defined locally")
         return (item_dict[attr], True)
     if local_only:
         return (None, False)
@@ -1116,10 +1119,8 @@ async def attributes(item, attrs):
 def attributes_defined_by_type(typename):
     """Return the attributes defined by a type.
     The result format is the same as that of /attributes."""
-    # definitions = {k: (v, typename) for k, v in tidy_dictionary(types_data().find_one({'Name': typename})).items()}
-    definitions = tidy_dictionary(types_data().find_one({'Name': typename})).items()
-    print(typename, "defines", definitions, "of type", type(definitions))
-    return definitions
+    found = types_data().find_one({'Name': typename})
+    return tidy_dictionary(found).items() if found else None
 
 @storage_manager.post("/update/inventory_item")
 async def update_inventory_item(payload: dict[str, Any] = Body(...)):

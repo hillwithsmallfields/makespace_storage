@@ -214,8 +214,10 @@ def move():
     """Move an item to a new location."""
     current_item = request.form.get("current_item")
     destination = request.form.get("destination") or request.form.get("default_destination")
-    # return titled_page("debug", T.p["want to move ", current_item, " to ", destination])
     r = post_form("/move", params={'item': current_item, 'location': destination, 'quantity': 1})
+    if 'location_name' not in destination:
+        return titled_page("Error",
+                           T.p["location_name not specified in move parameters."])
     destination = r['location_name']
     return titled_page(
         "Move confirmation",
@@ -440,8 +442,6 @@ def display_fields(fieldnames, item_dict):
         name = just_name(descr)
         text = value[0] or ""
         defining_type = value[1] or ""
-        if False:
-            return f"Debug: name={name} value={text} defining_type={defining_type}"
         return [(NAME_DISPLAY_HANDLERS[descr[2]](descr, text, item_dict)
                  if isinstance(descr, list) and len(descr) >= 3
                  else (T.a(href=item_dict.get(name+"_URL"))[text]
@@ -523,10 +523,10 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
 
 def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True):
     """Return a form to link a barcode to a stock type."""
-    off_data = {k: (v, True) for k, v in barcode_lookup.get_openfoodfacts(barcode, flat=True).items()}
-    suggested_name = off_data['name'][0]
+    public_data = (barcode_lookup.get_openfoodfacts(barcode, flat=True)
+                   or barcode_lookup.get_openproductfacts(barcode)
+                   or {})
     return T.div[
-        T.p[str(off_data)],
         T.p["""Stock items are known by their stock type name, and not by barcode """,
             """because there may be multiple barcodes for each stock type.""",
             """This form is to link a new barcode to an existing or new stock type."""],
@@ -537,14 +537,14 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode, get_existing=True)
                 T.tr[T.td[T.label(for_='type_name')["Type name:"]],
                      T.td[type_selector(name='type_name', kind='stock-', extra=["New stock type"])]],
                 T.tr[T.td[T.label(for_='new_stock_type')["New stock type"]],
-                     T.td[T.input(type='text', name='new_stock_type', value=suggested_name)]],
+                     T.td[T.input(type='text', name='new_stock_type',
+                                  value=public_data.get('name', ""))]],
                 T.tr[T.td[T.label(for_='location')["Location:"]],
                      T.td[location_selector(field_name='location', item_type='any')]],
                 T.tr[T.td[T.label(for_='quantity')["Quantity:"]],
                      T.td[T.input(name='quantity', value="1")]],
-                form_fields(off_data.keys(),
-                            off_data)
-                ],
+                form_fields(public_data.keys(),
+                            {k: (v, True) for k, v in public_data.items()})],
         T.button(type='submit')["Link stock type"]]]
 
 def show_json(structure):
@@ -616,14 +616,6 @@ def update_type():
     return titled_page("Updated type",
                        [top_heading("Updated type " + params['type_name']),
                         T.p["Updated type with result:", show_json(j)]])
-
-# @app.route("/new/stock", methods=['post'])
-# def new_stock():
-#     params = dict(request.form.items())
-#     j = post_form("/new_stock", params=params)
-#     return titled_page("Creating stock",
-#                        [top_heading("Created a stock item"),
-#                         T.p["Created a stock item with result ", str(j)]])
 
 @app.route("/new/inventory", methods=['post'])
 def new_inventory():
@@ -911,7 +903,7 @@ def inventory_item_home(item, api_res=None):
         panels.append(T.div(class_='contents')[
             T.h2["Inventory contents"],
             T.ul[[T.li[T.span(class_="inv_item")[T.a(href=f"/item/{dweller['Name']}")[dweller['Name']]]]
-                  for dweller in inventory]]])
+                  for dweller in sorted(inventory, key=lambda d: d['Name'])]]])
     if (member_property := contents['member_property']):
         panels.append(T.div[T.h2["Member property"],
                             T.table[T.tr[T.th["Barcode"], T.th["Member"], T.th["#"], T.th["Description"], T.th["Arrival date"],],
@@ -946,16 +938,20 @@ def inventory_item_home(item, api_res=None):
 @app.route("/stock/<stocktype>")
 def stock_item_home(stocktype):
     """Return a page about a type of stock."""
+    from_barcode = is_numeric(stocktype)
     try:
         data = get_json(f"/stock_levels/{stocktype}")
     except requests.exceptions.HTTPError:
-        return titled_page(stocktype, [top_heading("No such stock: " + stocktype),
-                                       T.p["Stock type ", stocktype , " not found"]])
+        return titled_page(stocktype,
+                           [top_heading("No such stock: " + stocktype,
+                                        class_='mover_focus' if from_barcode and logged_in() else 'search_focus'),
+                            T.p["Stock type ", stocktype , " not found"]])
     page = [T.div[top_heading("Stock: " + stocktype)]]
     add_stock_table(page, stocktype, levels=data['levels'])
     details = get_json(f"/stock_details/{stocktype}")
     add_details_panels(page, stocktype, 'stocktype')
-    return titled_page(stocktype, page)
+    return titled_page(stocktype, page,
+                       body_params={'onload': "main_page_setup();"})
 
 # These are the functions to call to make "home" pages for various
 # kinds of item.  They are called with the item name as the first

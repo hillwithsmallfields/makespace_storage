@@ -1,0 +1,23 @@
+* TODO display consumables
+* TODO member profiles
+* TODO buying items and debiting accounts
+* TODO buying items and transferring ownership
+* TODO output data for mapping the layout
+* TODO get server names dynamically?
+* TODO use details in stock_item_home?
+* TODO recognise member property numbers from search box
+* TODO split member barcode into member number and item number
+* TODO box to add new attribute (admin-only?)
+* TODO list all attributes of an item, and use that in display and edit choices
+* TODO search location hierarchy for an attribute if it is not found in the item or the type hierarchy
+* TODO stock updaters on location pages
+* TODO parse user lists from strings to lists of membership numbers
+* TODO locked fields
+* TODO Top-level types are being listed twice on the front page
+* TODO fix updating stock
+* TODO fix trying to find item 0420000000
+* TODO understand and fix login
+* TODO user profiles?
+* OPEN check type editor
+* OPEN check stock type editor
+* OPEN members' property handling (and badger interface?)

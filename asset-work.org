@@ -21,3 +21,5 @@
 * OPEN check type editor
 * OPEN check stock type editor
 * OPEN members' property handling (and badger interface?)
+* TODO handle search for 0
+  

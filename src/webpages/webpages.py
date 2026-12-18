@@ -862,7 +862,7 @@ def type_item_home(typename):
                 panels={
                     'display': fields_display,
                     'edit': inventory_type_create_or_edit_form(typename,
-                                                               get_existing=False,
+                                                               get_existing=True,
                                                                existing=attributes_defined)
                 },
                 labels={'display': "Display", 'edit': "Edit"},

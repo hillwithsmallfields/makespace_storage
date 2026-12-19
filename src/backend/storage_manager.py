@@ -73,6 +73,7 @@ TYPES_FIELDS = {
     'Parent':          ["*The name of the parent type.", 'type'],
     'Equipment_class': ["*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
     'Supplies':        ["*Semicolon-separated list of stock type names of supplies.", 'supplies'],
+    # 'Fits': # todo: this should be a list of locations
     'admin:Admins':    ["*A list of membership numbers to treat as admin for this type and its subtypes.", None],
     'admin:Users':     ["A list of identifiers of people approved to use a type of equipment.", None],
     'admin:Owners':    ["A list of identifiers of owners of a type of equipment.", None],
@@ -334,22 +335,32 @@ async def update_stocktype_item(request: Request):
         print(k, "is", v)
     print("---")
 
+    add_new_field(form)
+
     return update_stocktype_item_inner(**form)
+
+def add_new_field(form_dict):
+    """Add a new field if one has been filled in."""
+    if (new_name := form_dict.get('added_field_name')):
+        form_dict[new_name] = form_dict['added_field_value']
+        del form_dict['added_field_name']
+        del form_dict['added_field_value']
 
 @storage_manager.post("/update/inventory_item")
 async def update_inventory_item(request: Request):
     """Update or create an inventory item."""
 
-    def update_inventory_inner(Barcode=KEYWORD_ARGUMENT, **kwargs):
+    def update_inventory_inner(Barcode=KEYWORD_ARGUMENT, **fields):
         """The argument names are capitalised because we get them directly from a data row,
         and the table column names are capitalised."""
         try:
             if not utils.is_barcode(Barcode):
-                if not kwargs.get('Name'):
-                    kwargs['Name'] = Barcode
+                if not fields.get('Name'):
+                    fields['Name'] = Barcode
                 Barcode = int(utils.VIRTUAL_BARCODE_ISSUE_FORMAT % random.randint(0, 999999))
+            add_new_field(fields)
             r = assets_database.inventory_data().update_one({'Barcode': int(Barcode)},
-                                                            {'$set': utils.filter_empties(utils.convert_dict_entries(kwargs))},
+                                                            {'$set': utils.filter_empties(utils.convert_dict_entries(fields))},
                                                             upsert=True)
         except pymongo.errors.DuplicateKeyError as e:
             r = {'error': 'DuplicateKeyError', 'details': e}
@@ -378,6 +389,7 @@ async def update_member_property(request: Request):
             fields['Member_item_number'] = int(matched.group(2))
         else:
             return {'error': f"Malformed member property barcode {barcode}"}
+        add_new_field(fields)
         r = assets_database.inventory_data().update_one({'Barcode': barcode},
                                                         {'$set': utils.filter_empties(utils.convert_dict_entries(fields))},
                                                         upsert=True)
@@ -391,6 +403,7 @@ async def update_type(request: Request):
     """Update a type (for inventory items)."""
 
     def update_type_inner(Name=KEYWORD_ARGUMENT, **fields):
+        add_new_field(fields)
         r = assets_database.types_data().update_one({'Name': Name},
                                                     {'$set': utils.filter_empties(utils.convert_dict_entries(fields))},
                                                     upsert=True)
@@ -408,9 +421,10 @@ async def link_stock_type(request: Request):
                               type_name=KEYWORD_ARGUMENT,
                               location=KEYWORD_ARGUMENT,
                               quantity=KEYWORD_ARGUMENT,
-                              **kwargs):
+                              **fields):
+        add_new_field(fields)
         r = assets_database.stock_types_data().update_one({'Barcode': barcode},
-                                                          {'$set': {'Name': type_name} | kwargs},
+                                                          {'$set': {'Name': type_name} | fields},
                                                           upsert=True)
         data = assets_database.stock_data()
         if location:
@@ -543,7 +557,8 @@ async def update_stock(request: Request):
                            delta=KEYWORD_ARGUMENT,
                            location=KEYWORD_ARGUMENT,
                            stock_item=KEYWORD_ARGUMENT,
-                           **_kwargs):
+                           **_fields):
+        add_new_field(fields)
         location = assets_database.lookup(location)['Barcode']
         delta = int(delta)
         selling = adjustment.startswith("£")

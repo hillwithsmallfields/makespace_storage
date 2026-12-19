@@ -37,7 +37,7 @@ web_auth.init_app(app, WEB)
 NETWORK_TIMEOUT = None
 
 LOGO_URL = "https://makespace.github.io/Branding/assets/Logos/makespace_logo.svg"
-FIELDS_REFERENCE = "https://github.com/hillwithsmallfields/makespace_storage/blob/trunk/doc/fields.md"
+FIELDS_REFERENCE = "https://github.com/hillwithsmallfields/makespace_storage/blob/trunk/doc/fields.md#"
 
 # CORS(app, origins=[WEB+"/*", API+"/*"])
 
@@ -73,7 +73,7 @@ def field_description(form_type, field_name):
     global _field_descriptions
     if _field_descriptions is None:
         _field_descriptions = get_json("/field_descriptions")
-    return _field_descriptions[form_type][field_name]
+    return _field_descriptions[form_type].get(field_name)
 
 def suggested_fields(form_type):
     """Return the suggested field names for the given type of form."""
@@ -81,6 +81,11 @@ def suggested_fields(form_type):
     if _field_descriptions is None:
         _field_descriptions = get_json("/field_descriptions")
     return _field_descriptions[form_type].keys()
+
+def field_is_hidden(field_name):
+    """Return whether a field should be hidden."""
+    return (field_name.endswith("_URL")
+            or field_name in ('referring_page'))
 
 def top_heading(text, **kwargs):
     """Return the top heading for a page."""
@@ -281,28 +286,27 @@ def summarise_location(location):
         locs.append(summarise_one_location(loc))
     return locs
 
-def name_text(_form_type, name, reference=None):
+def name_text(_form_type, name, hover=None):
     """Return the expressionive structure to display a name.
 
-    If the name is a list of the actual name and an explanation, make
-    a hover text from the explanation.
+    A hover-text is attached if given.
 
-    If a reference page is given, make a link to an anchor for the
-    name in that page."""
+    The text is linked to a reference page, which we hope will have the appropriate anchor.
+    """
 
     def explain_specials(text):
         return ((text.removeprefix('*') + "  This field is used by the system.")
                 if isinstance(text, str) and text.startswith('*')
                 else text)
 
-    def polite_form(name, reference=None):
+    def polite_form(name):
         text = name.replace('_', ' ')
-        return T.a(href=f"{reference}#{name.lower()}", target='_blank')[text] if reference else text
+        return T.a(href=FIELDS_REFERENCE + name.lower(), target='_blank')[text]
 
-    return (polite_form(name, reference)
-            if isinstance(name, str)
-            else T.span(class_='name')[polite_form(name[0], reference),
-                                       T.span(class_='explanation')[explain_specials(name[1])]])
+    return (polite_form(name)
+            if not hover
+            else T.span(class_='name')[polite_form(name),
+                                       T.span(class_='explanation')[explain_specials(hover)]])
 
 def supplies_value(_field_name, value, _item_dict):
     """Return a displayable form of a semicolon-separated list of supplies names."""
@@ -410,7 +414,7 @@ EDIT_HANDLERS = {
     'equipment_class': edit_equipment_class,
 }
 
-def form_fields(form_type, fieldnames, values_dict):
+def form_fields(form_type, page_name, field_names, values_dict):
     """Return a table of form fields for setting details of an item."""
 
     def editor(form_type, field_name, value, admin):
@@ -428,19 +432,23 @@ def form_fields(form_type, fieldnames, values_dict):
                 else ("Only admins can edit this field"
                       if admin_only and not admin
                       else [(EDIT_HANDLERS[field_descr[1]](field_name, value_text, values_dict)
-                             if field_descr[1] in EDIT_HANDLERS
+                             if field_descr and (field_descr[1] in EDIT_HANDLERS)
                              else T.input(type='text', name=field_name, value=value_text)),
                             (T.span(class_='indirect_definition')["This is defined in ",
                                                                  T.a(href=f"/type/{value_provenance}")[value_provenance],
                                                                  "; consider editing it there"])
-                            if indirect else []]))
+                            # TODO: this is still displaying provenance when it is the same page
+                            if indirect and field_name != page_name else []]))
 
     admin = am_admin()
     return [[T.tr[T.td(class_='attr_table_label')[T.label(for_=field_name)[name_text(form_type, field_name)]],
                   T.td[editor(form_type, field_name, values_dict.get(field_name, ""), admin)]]
-             for field_name in fieldnames]]
+             for field_name in field_names]] + [
+                     T.tr[T.td[T.label(for_='added_field_name')["New field"],
+                               T.input(type='text', name='added_field_name')],
+                          T.td[T.input(type='text', name='added_field_value')]]]
 
-def display_fields(form_type, fieldnames, item_dict):
+def display_fields(form_type, field_names, item_dict):
     """Return a table of attribute names and values."""
 
     def linked_value(form_type, field_name, value, item_dict):
@@ -450,7 +458,7 @@ def display_fields(form_type, fieldnames, item_dict):
         defining_type = value[1] or ""
         field_descr = field_description(form_type, field_name)
         return [(DISPLAY_HANDLERS[field_descr[1]](field_name, text, item_dict)
-                 if field_descr[1] in DISPLAY_HANDLERS
+                 if field_descr and (field_descr[1] in DISPLAY_HANDLERS)
                  else (T.a(href=item_dict.get(field_name+"_URL"))[text]
                        if field_name+"_URL" in item_dict
                        else text)),
@@ -462,8 +470,8 @@ def display_fields(form_type, fieldnames, item_dict):
 
     return [T.table[[T.tr[T.td(class_='attr_table_label')[name_text(form_type, field_name)],
                           T.td(class_='attr_table_value')[linked_value(form_type, field_name, value, item_dict)]]
-                     for field_name in fieldnames
-                     if ((not field_name.endswith("_URL"))
+                     for field_name in field_names
+                     if (not field_is_hidden(field_name)
                          and (value := item_dict.get(field_name))[0] not in ("", None))]]]
 
 def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
@@ -477,7 +485,7 @@ def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
         field_values['Barcode'] = barcode
     return T.div[T.form(action="/update/inventory_item", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
-        T.table[form_fields('inventory', fields, field_values)],
+        T.table[form_fields('inventory', item_name, fields, field_values)],
         T.button(type='submit')["Update inventory item" if get_existing else "Create inventory item"]]]
 
 @app.route("/update/inventory_item", methods=['post'])
@@ -496,25 +504,28 @@ def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=Tr
         values['Barcode'] = barcode
     return T.div[T.form(action="/update/member_property", method='post')[
         T.input(type='hidden', name='referring_page', value=request.url),
-        T.table[form_fields('member_property', fields, values)],
+        T.table[form_fields('member_property', item_name, fields, values)],
         T.button(type='submit')["Update member property item" if get_existing else "Create member property item"]]]
 
 def stock_type_create_or_edit_form(item_name="", get_existing=True):
     """Generate a form for editing or creating a stock type."""
     fields = suggested_fields('stock')
-    return T.div[T.form(action="/new_stock_item", method='post')[
+    return T.div[T.form(action="/new_stock_item", method='post')[ # TODO: add to API (or rename?)
         T.input(type='hidden', name='referring_page', value=request.url),
         T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='item_name')["Stock type name"]],
                      T.td[T.input(type='text', name='item_name', value=item_name)]],
-                form_fields('stock',
-                            fields,
+                form_fields('stock', item_name, fields,
                             (get_attributes(item_name, fields) if get_existing else {}))],
         T.button(type='submit')["Update stock item type" if get_existing else "Create stock item type"]]]
 
 def inventory_type_display_table(attributes_defined):
     """Return a table representing an inventory type."""
-    return T.table[[[T.tr[T.td(class_='attr_table_label')[k], T.td[v]]]
-                    for k, v in attributes_defined.items()]]
+    return T.table[
+        # [[T.tr[T.td(class_='attr_table_label')[T.a(href=FIELDS_REFERENCE+k)[k]], T.td[v]]]
+        #  for k, v in attributes_defined.items()
+        #  if not field_is_hidden(k)]
+        display_fields('types', attributes_defined.keys(), attributes_defined)
+    ]
 
 def keys_except(given_keys, except_these):
     """Return the keys in the first argument, except those also in the second argument."""
@@ -528,7 +539,7 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
     return T.div[
         T.form(action="/update/type", method='post')[
             T.input(type='hidden', name='referring_page', value=request.url),
-            T.table[form_fields('types', fields, existing_values)],
+            T.table[form_fields('types', item_name, fields, existing_values)],
             T.button(type='submit')["Update type" if get_existing else "Create type"]]]
 
 def stock_link_barcode_to_stock_type_form(item_name, barcode):
@@ -554,7 +565,7 @@ def stock_link_barcode_to_stock_type_form(item_name, barcode):
                      T.td[location_selector(field_name='location', item_type='any')]],
                 T.tr[T.td[T.label(for_='quantity')["Quantity:"]],
                      T.td[T.input(name='quantity', value="1")]],
-                form_fields('stocktype',
+                form_fields('stocktype', item_name,
                             public_data.keys(),
                             {k: (v, True) for k, v in public_data.items()})],
         T.button(type='submit')["Link stock type"]]]
@@ -826,7 +837,7 @@ def add_details_panels(page, item_name, kind='inventory'):
                                   panels={
                                       'display': displayed_fields,
                                       'edit': T.form(action=f"/update/{kind}_item", method='post')[
-                                          T.table[form_fields(kind, fields, values)],
+                                          T.table[form_fields(kind, item_name, fields, values)],
                                           T.input(type='hidden', name='item_name', value=item_name),
                                           T.input(type='hidden', name='kind', value=kind),
                                           T.input(type='hidden', name='referring_page', value=request.url),

@@ -1,5 +1,15 @@
-* TODO change the "suggested fields" to use dictionaries
-* TODO link the fields in /type/x just like in the similar item display
+* DONE change the "suggested fields" to use dictionaries
+  CLOSED: [2026-12-19 Sat 20:23]
+  :PROPERTIES:
+  :last-state-change: [2026-12-19 Sat 20:23]
+  :first-seen: [2026-12-19 Sat 20:23]
+  :END:
+* DONE link the fields in /type/x just like in the similar item display
+  CLOSED: [2026-12-19 Sat 20:23]
+  :PROPERTIES:
+  :last-state-change: [2026-12-19 Sat 20:23]
+  :first-seen: [2026-12-19 Sat 20:23]
+  :END:
 * TODO display all fields that are available
 * TODO display consumables
 * TODO member profiles
@@ -10,7 +20,12 @@
 * TODO use details in stock_item_home?
 * TODO recognise member property numbers from search box
 * TODO split member barcode into member number and item number
-* TODO box to add new attribute (admin-only?)
+* DONE box to add new attribute (admin-only?)
+  CLOSED: [2026-12-19 Sat 20:23]
+  :PROPERTIES:
+  :last-state-change: [2026-12-19 Sat 20:23]
+  :first-seen: [2026-12-19 Sat 20:23]
+  :END:
 * TODO list all attributes of an item, and use that in display and edit choices
 * TODO search location hierarchy for an attribute if it is not found in the item or the type hierarchy
 * TODO stock updaters on location pages
@@ -21,7 +36,12 @@
 * TODO fix trying to find item 0420000000
 * TODO understand and fix login
 * TODO user profiles?
-* OPEN check type editor
+* DONE check type editor
+  CLOSED: [2026-12-19 Sat 20:23]
+  :PROPERTIES:
+  :last-state-change: [2026-12-19 Sat 20:23]
+  :first-seen: [2026-12-19 Sat 20:23]
+  :END:
 * OPEN check stock type editor
 * OPEN members' property handling (and badger interface?)
 * TODO handle search for 0

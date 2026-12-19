@@ -123,5 +123,7 @@ def convert_dict_entries(row):
 
 def filter_empties(dictionary):
     """Return a copy of a dictionary with empty entries removed.
-    Numeric zeroes are kept, but None and empty strings are dropped."""
-    return {k: v for k, v in dictionary.items() if v or (v == 0)}
+    Numeric zeroes are kept, but None and empty strings are dropped.
+    Also, remove a field that is part of the mechanism but not the data."""
+    return {k: v for k, v in dictionary.items()
+            if (v or (v == 0)) and v != "referring_page"}

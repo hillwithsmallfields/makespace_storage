@@ -19,12 +19,14 @@ from . import utils
 from . import auth
 from . import assets_database
 from . import locations
+from . import attributes
 
 log = logging.getLogger(__name__)
 log.setLevel(logging.DEBUG)
 
 # Anyone may read; every other method needs a Keycloak login (see auth.py).
 storage_manager = FastAPI(dependencies=[Depends(auth.enforce_write_policy)])
+storage_manager.include_router(attributes.attributes_router)
 
 storage_manager.add_middleware(
     CORSMiddleware,
@@ -35,89 +37,88 @@ storage_manager.add_middleware(
 )
 
 # Some suggested field names for inventory items.  Each entry is the
-# name followed by an explanatory text suitable for use as a tooltip.
-# The explanatory text begins with a "*" if the field is meaningful to
-# the storage manager software; fields without this are simply stored
-# by it, along with arbitrary other fields not listed here: these are
-# simply suggestions offered in the editing form.  A third entry in the
-# list indicates what type of editing widget to provide for it.
-INVENTORY_FIELDS = [
-    ['Barcode', "*The barcode of the item."],
-    ['Name', "*The name of the item"],
-    ['Location', "*The immediately surrounding location of the item.", 'location'],
-    ["Type", "*The type of the item", 'type'],
-    ["Picture", "*The URL of an image to display inline."],
-    ["Description", "A short free-text description of the item."],
-    ["Equipment_class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
-    ["Manufacturer", "The name of the manufacturer"],
-    ["Manufacturer_URL", "This should be the home page of the manufacturer."],
-    ["Manufacturer_page", "The title for the manufacturer's page for this equipment"],
-    ["Manufacturer_page_URL", "This should be the manufacturer's page for this equipment."],
-    ["Supplier", "The name of the company we bought this item from."],
-    ["Supplier_URL", "The supplier's home page."],
-    ["Supplier_page", "The title for the page for this equipment at the company we bought it from."],
-    ["Supplier_page_URL", "The supplier's page for this type of equipment."],
-    ["Date_acquired", "The date we acquired this equipment, as an ISOdate.", 'date'],
-    ["Date_disposed",
-     "The date we got rid of this equipment, as an ISOdate.  We may exclude from listing items disposed of in the past.",
-     'date'],
-    ["PAT_tested", "The date this equipment was last PAT tested."],
-    ["Training_page", "The URL of a page in our training web site."],
-    ["Owners_email", "The email of the owners (without 'mailto:')"],
-    ["Grid_location", "The metre square coordinates as letters (across) and numbers (away)."],
-]
+# name bound to a list starting with an explanatory text suitable for
+# use as a tooltip.  The explanatory text begins with a "*" if the
+# field is meaningful to the storage manager software; fields without
+# this are simply stored by it, along with arbitrary other fields not
+# listed here: these are simply suggestions offered in the editing
+# form.  The second entry in each list indicates what type of editing
+# widget to provide for it.
+INVENTORY_FIELDS = {
+    'Barcode':               ["*The barcode of the item.", None],
+    'Name':                  ["*The name of the item", None],
+    'Location':              ["*The immediately surrounding location of the item.", 'location'],
+    'Type':                  ["*The type of the item", 'type'],
+    'Picture':               ["*The URL of an image to display inline.", None],
+    'Description':           ["A short free-text description of the item.", None],
+    'Equipment_class':       ["*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
+    'Manufacturer':          ["The name of the manufacturer", None],
+    'Manufacturer_URL':      ["This should be the home page of the manufacturer.", None],
+    'Manufacturer_page':     ["The title for the manufacturer's page for this equipment", None],
+    'Manufacturer_page_URL': ["This should be the manufacturer's page for this equipment.", None],
+    'Supplier':              ["The name of the company we bought this item from.", None],
+    'Supplier_URL':          ["The supplier's home page.", None],
+    'Supplier_page':         ["The title for the page for this equipment at the company we bought it from.", None],
+    'Supplier_page_URL':     ["The supplier's page for this type of equipment.", None],
+    'Date_acquired':         ["The date we acquired this equipment, as an ISOdate.", 'date'],
+    'Date_disposed':         ["The date we got rid of this equipment, as an ISOdate.  We may exclude from listing items disposed of in the past.", 'date'],
+    'PAT_tested':            ["The date this equipment was last PAT tested.", 'date'],
+    'Training_page':         ["The URL of a page in our training web site.", None],
+    'Owners_email':          ["The email of the owners (without 'mailto:')", None],
+    'Grid_location':         ["The metre square coordinates as letters (across) and numbers (away).", None],
+}
 
-TYPES_FIELDS = [
-    ['Name', "*The name of the type."],
-    ['Parent', "*The name of the parent type.", 'type'],
-    ["Equipment_class", "*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
-    ["Supplies", "*Semicolon-separated list of stock type names of supplies.", 'supplies'],
-    ['admin:Admins', "*A list of membership numbers to treat as admin for this type and its subtypes."],
-    ['admin:Users', "A list of identifiers of people approved to use a type of equipment."],
-    ['admin:Owners', "A list of identifiers of owners of a type of equipment."],
-    ['admin:Trainers', "A list of identifiers of trainers for a type of equipment."],
-]
+TYPES_FIELDS = {
+    'Name':            ["*The name of the type.", None],
+    'Parent':          ["*The name of the parent type.", 'type'],
+    'Equipment_class': ["*The training class of the equipment: green=none, orange=optional, red=required", 'equipment_class'],
+    'Supplies':        ["*Semicolon-separated list of stock type names of supplies.", 'supplies'],
+    'admin:Admins':    ["*A list of membership numbers to treat as admin for this type and its subtypes.", None],
+    'admin:Users':     ["A list of identifiers of people approved to use a type of equipment.", None],
+    'admin:Owners':    ["A list of identifiers of owners of a type of equipment.", None],
+    'admin:Trainers':  ["A list of identifiers of trainers for a type of equipment.", None],
+}
 
-MEMBER_PROPERTY_FIELDS = [
-    ['Barcode', "*The barcode of the item."],
-    ["Arrival_date", "The date you brought the item into the space.", 'date'],
-    ['Location', "*The location of the item.", 'location'],
-    ['Name', "A name for the item.  Does not have to be unique."],
-    ['Description', "A short free-text description of the item."]
-    ]
+MEMBER_PROPERTY_FIELDS = {
+    'Barcode':      ["*The barcode of the item.", None],
+    'Arrival_date': ["The date you brought the item into the space.", 'date'],
+    'Location':     ["*The location of the item.", 'location'],
+    'Name':         ["A name for the item.  Does not have to be unique.", None],
+    'Description':  ["A short free-text description of the item.", None]
+    }
 
-STOCK_FIELDS = [
-    ['Barcode', "*The barcode of the item."],
-    ["Locations", "*The locations in which this type of stock is stored."],
-    "Supplier",
-    "Supplier_URL",
-]
+STOCK_FIELDS = {
+    'Barcode':      ["*The barcode of the item.", None],
+    'Locations':    ["*The locations in which this type of stock is stored.", None],
+    'Supplier':     ["The supplier of this variant of the stock item.", None],
+    'Supplier_URL': ["The URL supplier of this variant of the stock item.", None],
+}
 
-STOCKTYPE_FIELDS = [
-    ["Minimum_stock", "*The stock level that triggers a re-order (not implemented yet)."],
-    ["Order_size", "*The order size to put in (once we have implemented assisted ordering)."],
-    ["Selling_on_price", "*Defined for items we sell on to members, such as food, and laser stock."],
-    "Supplier",
-    "Supplier_URL",
-    "allergens",
-    "added-sugars_100g",
-    "carbohydrates_100g",
-    "energy-kcal_100g",
-    "energy-kj_100g",
-    "fat_100g",
-    "fiber_100g",
-    "proteins_100g",
-    "salt_100g",
-    "saturated-fat_100g",
-    "sodium_100g",
-    "sugars_100g",
-]
+STOCKTYPE_FIELDS = {
+    'Minimum_stock':      ["*The stock level that triggers a re-order (not implemented yet).", None],
+    'Order_size':         ["*The order size to put in (once we have implemented assisted ordering).", None],
+    'Selling_on_price':   ["*Defined for items we sell on to members, such as food, and laser stock.", None],
+    'Supplier':           ["Supplier", None],
+    'Supplier_URL':       ["Supplier_URL", None],
+    'allergens':          ["allergens", None],
+    "added_sugars_100g":  ["added_sugars_100g", None],
+    "carbohydrates_100g": ["carbohydrates_100g", None],
+    "energy_kcal_100g":   ["energy_kcal_100g", None],
+    "energy_kj_100g":     ["energy_kj_100g", None],
+    "fat_100g":           ["fat_100g", None],
+    "fiber_100g":         ["fiber_100g", None],
+    "proteins_100g":      ["proteins_100g", None],
+    "salt_100g":          ["salt_100g", None],
+    "saturated_fat_100g": ["saturated_fat_100g", None],
+    "sodium_100g":        ["sodium_100g", None],
+    "sugars_100g":        ["sugars_100g", None],
+}
 
 @storage_manager.get("/locations_for/{typename}")
 def locations_for(typename):
     """Return the names of locations that a given type of item may be stored in.
     Uses the 'Fits' column of the types database, which is a semicolon-separated list of location types."""
-    fits_string = type_attribute(typename or 'unspecified', 'Fits', default="box;shelf;cupboard;room")[0]
+    fits_string = attributes.type_attribute(typename or 'unspecified', 'Fits', default="box;shelf;cupboard;room")[0]
     print("in locations_for type", typename, "which got fits_string", fits_string)
     fitting_location_types = [loctype.strip()
                               for loctype in (fits_string.split(';')) or []]
@@ -305,7 +306,7 @@ async def top_level_types():
     ))
     return {'types': [t['Name'] for t in types if not t.get('Parent')]}
 
-@storage_manager.get("/suggested_fields")
+@storage_manager.get("/field_descriptions")
 async def suggested_fields():
     """Return the suggested fields for the editor to fill in, for all the kinds of data."""
     return {'inventory': INVENTORY_FIELDS,
@@ -390,12 +391,12 @@ async def update_type(request: Request):
     """Update a type (for inventory items)."""
 
     def update_type_inner(Name=KEYWORD_ARGUMENT, **fields):
-        r = assets_database.types_data().update_one({'Name': type_name},
+        r = assets_database.types_data().update_one({'Name': Name},
                                                     {'$set': utils.filter_empties(utils.convert_dict_entries(fields))},
                                                     upsert=True)
         return {'created': "type",
                 'result': str(r),
-                'type': type_name}
+                'type': Name}
 
     return update_type_inner(**await request.form())
 
@@ -664,71 +665,6 @@ async def details(item):
     if 'Type' in item:
         result['types'] = hierarchical_type(item)
     return result
-
-def type_attribute(typename, attr, all_types=None, default=None):
-    """Return an attribute of a type."""
-    if all_types is None:
-        all_types = assets_database.types_by_name()
-    while True:
-        if typename not in all_types:
-            return (default, False)
-        if (value := all_types[typename].get(attr)):
-            return (value, typename)
-        if not (typename := all_types[typename].get('Parent')):
-            return (default, False)
-
-def item_attribute(item, attr, local_only=None):
-    """Return an attribute of an item.
-
-    This may be defined by the item itself, or in its type hierarchy.
-
-    The item may be specified by name or by barcode.
-
-    The result is a tuple of the value and the type that defined it."""
-    item_dict = assets_database.lookup(item)
-    if item_dict is None:
-        return (None, False)
-    if attr in item_dict and item_dict[attr]:
-        return (item_dict[attr], True)
-    if local_only:
-        return (None, False)
-    all_types = assets_database.types_by_name()
-    key = 'Name' if item_dict['kind'] == 'type' else 'Type'
-    try:
-        if item_dict[key] in all_types:
-            return type_attribute(item_dict[key], attr, all_types=all_types)
-    except KeyError:
-        log.debug("Key %s not present in %s", key, item_dict)
-    return (None, False)
-
-@storage_manager.get("/attribute/{item}/{attr}")
-async def attribute(item, attr):
-    """FastAPI wrapper for `item_attribute`.
-
-    The result is returned as a dictionary binding the attribute's name to
-    a tuple of its value and the type that defined the value."""
-    return {attr: item_attribute(item, attr)}
-
-@storage_manager.get("/attributes/{item}/{attrs}")
-async def attributes(item, attrs):
-    """Return selected attributes of this item.
-
-    The selection is given as a semicolon-separated string.
-
-    The result is a dictionary binding attribute names to tuples of
-    the value and its provenance.
-    """
-    item_dict = assets_database.lookup(item)
-    return {attr: value
-            for attr in attrs.split(';')
-            if (value := item_attribute(item_dict, attr))}
-
-@storage_manager.get("/attributes_defined_by_type/{typename}")
-def attributes_defined_by_type(typename):
-    """Return the attributes defined by a type.
-    The result format is the same as that of /attributes."""
-    found = assets_database.types_data().find_one({'Name': typename})
-    return utils.tidy_dictionary(found).items() if found else None
 
 @storage_manager.get("/contents/{location}")
 async def list_contents(location, recursive:bool = False):

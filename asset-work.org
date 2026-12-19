@@ -1,3 +1,6 @@
+* TODO change the "suggested fields" to use dictionaries
+* TODO link the fields in /type/x just like in the similar item display
+* TODO display all fields that are available
 * TODO display consumables
 * TODO member profiles
 * TODO buying items and debiting accounts
@@ -22,4 +25,3 @@
 * OPEN check stock type editor
 * OPEN members' property handling (and badger interface?)
 * TODO handle search for 0
-  

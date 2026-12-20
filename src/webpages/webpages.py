@@ -437,18 +437,18 @@ def form_fields(form_type, page_name, field_names, values_dict):
                             (T.span(class_='indirect_definition')["This is defined in ",
                                                                  T.a(href=f"/type/{value_provenance}")[value_provenance],
                                                                  "; consider editing it there"])
-                            # TODO: this is still displaying provenance when it is the same page
-                            if indirect and field_name != page_name else []]))
+                            if indirect and value_provenance != page_name else []]))
 
     admin = am_admin()
     return [[T.tr[T.td(class_='attr_table_label')[T.label(for_=field_name)[name_text(form_type, field_name)]],
                   T.td[editor(form_type, field_name, values_dict.get(field_name, ""), admin)]]
-             for field_name in field_names]] + [
+             for field_name in field_names
+             if field_name != page_name]] + [
                      T.tr[T.td[T.label(for_='added_field_name')["New field"],
                                T.input(type='text', name='added_field_name')],
                           T.td[T.input(type='text', name='added_field_value')]]]
 
-def display_fields(form_type, field_names, item_dict):
+def display_fields(form_type, page_name, field_names, item_dict):
     """Return a table of attribute names and values."""
 
     def linked_value(form_type, field_name, value, item_dict):
@@ -465,13 +465,14 @@ def display_fields(form_type, field_names, item_dict):
                 (T.span(class_='indirect_definition')[" (defined in ",
                                                       T.a(href=f"/type/{defining_type}")[defining_type],
                                                       ")"]
-                 if (isinstance(defining_type, str) and defining_type)
+                 if (isinstance(defining_type, str) and defining_type and defining_type != page_name)
                  else [])]
 
     return [T.table[[T.tr[T.td(class_='attr_table_label')[name_text(form_type, field_name)],
                           T.td(class_='attr_table_value')[linked_value(form_type, field_name, value, item_dict)]]
                      for field_name in field_names
                      if (not field_is_hidden(field_name)
+                         and field_name != page_name
                          and (value := item_dict.get(field_name))[0] not in ("", None))]]]
 
 def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
@@ -518,14 +519,9 @@ def stock_type_create_or_edit_form(item_name="", get_existing=True):
                             (get_attributes(item_name, fields) if get_existing else {}))],
         T.button(type='submit')["Update stock item type" if get_existing else "Create stock item type"]]]
 
-def inventory_type_display_table(attributes_defined):
+def inventory_type_display_table(type_name, attributes_defined):
     """Return a table representing an inventory type."""
-    return T.table[
-        # [[T.tr[T.td(class_='attr_table_label')[T.a(href=FIELDS_REFERENCE+k)[k]], T.td[v]]]
-        #  for k, v in attributes_defined.items()
-        #  if not field_is_hidden(k)]
-        display_fields('types', attributes_defined.keys(), attributes_defined)
-    ]
+    return T.table[display_fields('types', type_name, attributes_defined.keys(), attributes_defined)]
 
 def keys_except(given_keys, except_these):
     """Return the keys in the first argument, except those also in the second argument."""
@@ -821,11 +817,27 @@ def add_stock_table(page, item, levels=None):
                          T.td[T.input(name='delta', type='text', value='1')]]],
             T.button(type='submit')["Store stock item"]]])
 
+def expr_join(joiner, exprs):
+    """Like a concatenating string join for expressionive expressions."""
+    end = len(exprs) - 1
+    result = []
+    for i, x in enumerate(exprs):
+        result.append(x)
+        if i < end:
+            result.append(joiner)
+    return result
+
+def compact_stock_list(item, levels=None):
+    """Return a compact (one-line) list of where this kind of stock is kept."""
+    if not levels:
+        levels = get_json(f"/stock_levels/{item}")['levels']
+    return expr_join(", ", [[T.a(href=f"/item/{location}")[location], f"({count}"] for location, count in levels.items()])
+
 def add_details_panels(page, item_name, kind='inventory'):
     """Add to an item's page a switchable panel set for displaying or editing details of that item."""
     fields = suggested_fields(kind)
     values = get_attributes(item_name, fields)
-    displayed_fields = display_fields(kind, fields, values)
+    displayed_fields = display_fields(kind, item_name, fields, values)
     if not logged_in():
         page.append(T.div(class_='details')[
             T.h2["Further details"],
@@ -855,6 +867,7 @@ def add_supplies_details(page, supplies):
         T.div(class_='supplies')[
             T.h2["Consumables used"],
             T.ul[[T.li[T.a(href=f"/stock/{k}")[k],
+                       compact_stock_list(k),
                        T.ul[[T.li[str(ve)] for ve in v]]]
                   for k, v in supplies.items()]]]])
 
@@ -864,7 +877,7 @@ def type_item_home(typename):
     title = f'Details of type "{typename}"'
     page = [top_heading(title)]
     if (attributes_defined := get_json(f"/attributes_defined_by_type/{typename}")):
-        fields_display = inventory_type_display_table(attributes_defined)
+        fields_display = inventory_type_display_table(typename, attributes_defined)
         if not logged_in():
             page.append(fields_display)
         else:

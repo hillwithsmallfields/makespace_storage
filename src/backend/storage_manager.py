@@ -487,6 +487,13 @@ async def item_home(item, request: Request):
 @storage_manager.get("/supplies/{item}")
 async def supplies(item):
     """Return the supplies for an item."""
+    def supply_description(defn):
+        description = defn.get('description')
+        barcode = defn.get('Barcode')
+        return (f"{description} ({barcode})"
+                if description and barcode
+                else description or barcode)
+
     print("getting supplies for", item)
     raw = assets_database.lookup(item)
     if not raw:
@@ -494,7 +501,7 @@ async def supplies(item):
     supply_types = [s.strip() for s in raw.get('Supplies', "").split(';') if s]
     print("supply types are", supply_types)
     all_stock_types = assets_database.stock_types_data()
-    return {supply_type: {defn.get('description') or defn.get('Barcode', "")
+    return {supply_type: {supply_description(defn)
                           for defn in all_stock_types.find({'Name': supply_type})}
             for supply_type in supply_types}
 

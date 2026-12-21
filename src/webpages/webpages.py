@@ -207,6 +207,10 @@ def get_attributes(item_name: str, fields: str):
     """Return the values and defining types for a collection of fields."""
     return get_json(f"/attributes/{item_name}/{';'.join(fields)}") if item_name else {}
 
+def get_all_attributes(item_name):
+    """Return the values and defining types for all defined fields."""
+    return get_json(f"/all_attributes/{item_name}") if item_name else {}
+
 def get_item_name(item):
     """Get the 'Name' attribute of an item.
     Useful for if you found the item from its barcode."""
@@ -415,7 +419,12 @@ EDIT_HANDLERS = {
 }
 
 def form_fields(form_type, page_name, field_names, values_dict):
-    """Return a table of form fields for setting details of an item."""
+    """Return a table of form fields for setting details of an item.
+
+    All the values in values_dict are presented, and empty values are
+    provided for fields names in field_names that are not present in
+    values_dict.
+    """
 
     def editor(form_type, field_name, value, admin):
         value_text = (str(value)
@@ -440,27 +449,31 @@ def form_fields(form_type, page_name, field_names, values_dict):
                             if indirect and value_provenance != page_name else []]))
 
     admin = am_admin()
+    all_field_names = list(values_dict.keys())
+    for k in field_names:
+        if k not in all_field_names:
+            all_field_names.append(k)
     return [[T.tr[T.td(class_='attr_table_label')[T.label(for_=field_name)[name_text(form_type, field_name)]],
                   T.td[editor(form_type, field_name, values_dict.get(field_name, ""), admin)]]
-             for field_name in field_names
+             for field_name in all_field_names
              if field_name != page_name]] + [
                      T.tr[T.td[T.label(for_='added_field_name')["New field"],
                                T.input(type='text', name='added_field_name')],
                           T.td[T.input(type='text', name='added_field_value')]]]
 
-def display_fields(form_type, page_name, field_names, item_dict):
+def display_fields(form_type, page_name, field_names, values_dict):
     """Return a table of attribute names and values."""
 
-    def linked_value(form_type, field_name, value, item_dict):
+    def linked_value(form_type, field_name, value, values_dict):
         """Return the expressionive structure for an attribute value cell.
         Special handling is applied as relevant."""
         text = value[0] or ""
         defining_type = value[1] or ""
         field_descr = field_description(form_type, field_name)
-        return [(DISPLAY_HANDLERS[field_descr[1]](field_name, text, item_dict)
+        return [(DISPLAY_HANDLERS[field_descr[1]](field_name, text, values_dict)
                  if field_descr and (field_descr[1] in DISPLAY_HANDLERS)
-                 else (T.a(href=item_dict.get(field_name+"_URL"))[text]
-                       if field_name+"_URL" in item_dict
+                 else (T.a(href=values_dict.get(field_name+"_URL"))[text]
+                       if field_name+"_URL" in values_dict
                        else text)),
                 (T.span(class_='indirect_definition')[" (defined in ",
                                                       T.a(href=f"/type/{defining_type}")[defining_type],
@@ -468,17 +481,22 @@ def display_fields(form_type, page_name, field_names, item_dict):
                  if (isinstance(defining_type, str) and defining_type and defining_type != page_name)
                  else [])]
 
+    all_field_names = list(values_dict.keys())
+    for k in field_names:
+        if k not in all_field_names:
+            all_field_names.append(k)
     return [T.table[[T.tr[T.td(class_='attr_table_label')[name_text(form_type, field_name)],
-                          T.td(class_='attr_table_value')[linked_value(form_type, field_name, value, item_dict)]]
-                     for field_name in field_names
+                          T.td(class_='attr_table_value')[linked_value(form_type, field_name, value, values_dict)]]
+                     for field_name in all_field_names
                      if (not field_is_hidden(field_name)
                          and field_name != page_name
-                         and (value := item_dict.get(field_name))[0] not in ("", None))]]]
+                         and (value := values_dict.get(field_name))
+                         and value[0] not in ("", None))]]]
 
 def inventory_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     """Generate a form for creating or editing an inventory item."""
     fields = suggested_fields('inventory')
-    field_values = get_attributes(item_name, fields) if get_existing else {'Type': '35L box'}
+    field_values = get_all_attributes(item_name) if get_existing else {'Type': '35L box'}
     if is_numeric(item_name):
         field_values['Barcode'] = item_name
     else:
@@ -499,7 +517,7 @@ def update():
 def member_property_create_or_edit_form(item_name="", barcode=0, get_existing=True):
     """Generate a form for creating or editing a member property item."""
     fields = suggested_fields('member_property')
-    values = get_attributes(item_name, fields) if get_existing else {}
+    values = get_all_attributes(item_name) if get_existing else {}
     values['Arrival_date'] = datetime.date.today().isoformat()
     if barcode:
         values['Barcode'] = barcode
@@ -516,7 +534,7 @@ def stock_type_create_or_edit_form(item_name="", get_existing=True):
         T.table[T.tr[T.td(class_='attr_table_label')[T.label(for_='item_name')["Stock type name"]],
                      T.td[T.input(type='text', name='item_name', value=item_name)]],
                 form_fields('stock', item_name, fields,
-                            (get_attributes(item_name, fields) if get_existing else {}))],
+                            (get_all_attributes(item_name) if get_existing else {}))],
         T.button(type='submit')["Update stock item type" if get_existing else "Create stock item type"]]]
 
 def inventory_type_display_table(type_name, attributes_defined):
@@ -531,7 +549,7 @@ def inventory_type_create_or_edit_form(item_name, get_existing=True, existing=No
     """Return a form for setting values of an edit form for type data.
     The existing values can be passed in, or fetched."""
     fields = suggested_fields('types')
-    existing_values = existing or (get_attributes(item_name, fields) if get_existing else {})
+    existing_values = existing or (get_all_attributes(item_name) if get_existing else {})
     return T.div[
         T.form(action="/update/type", method='post')[
             T.input(type='hidden', name='referring_page', value=request.url),
@@ -831,13 +849,15 @@ def compact_stock_list(item, levels=None):
     """Return a compact (one-line) list of where this kind of stock is kept."""
     if not levels:
         levels = get_json(f"/stock_levels/{item}")['levels']
-    return expr_join(", ", [[T.a(href=f"/item/{location}")[location], f"({count}"] for location, count in levels.items()])
+    return expr_join(", ", [[T.a(href=f"/item/{location}")[location], f"({count})"] for location, count in levels.items()])
 
 def add_details_panels(page, item_name, kind='inventory'):
     """Add to an item's page a switchable panel set for displaying or editing details of that item."""
     fields = suggested_fields(kind)
-    values = get_attributes(item_name, fields)
+    values = get_all_attributes(item_name)
     displayed_fields = display_fields(kind, item_name, fields, values)
+    if 'Parent' in displayed_fields: # belongs to the type
+        del displayed_fields['Parent']
     if not logged_in():
         page.append(T.div(class_='details')[
             T.h2["Further details"],
@@ -884,10 +904,10 @@ def type_item_home(typename):
             page.append(switchable_panel(
                 switcher_id='display_or_edit_types_switcher',
                 panels={
-                    'display': fields_display,
                     'edit': inventory_type_create_or_edit_form(typename,
                                                                get_existing=True,
-                                                               existing=attributes_defined)
+                                                               existing=attributes_defined),
+                    'display': fields_display,
                 },
                 labels={'display': "Display", 'edit': "Edit"},
                 order=['display', 'edit'],

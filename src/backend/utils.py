@@ -18,6 +18,7 @@ def optional_leading_zero(string):
 
 # For things that are part of Makespace:
 INVENTORY_PREFIX = "042"
+INVENTORY_SHORT_PREFIX = INVENTORY_PREFIX.removeprefix("0")
 INVENTORY_BARCODE_BASE = INVENTORY_PREFIX + "000000000"
 INVENTORY_BARCODE_REGEXP = re.compile("^" + optional_leading_zero(INVENTORY_PREFIX) + "[0-9]{10}$")
 

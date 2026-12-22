@@ -1,3 +1,11 @@
+* TODO check user login for updates
+  I'm getting a Request arg; how do I get the User from this?
+* OPEN record change history of each item, type etc
+  :PROPERTIES:
+  :last-state-change: [2026-12-22 Tue 10:10]
+  :first-seen: [2026-12-22 Tue 10:10]
+  :END:
+* TODO browse history and undo
 * DONE change the "suggested fields" to use dictionaries
   CLOSED: [2026-12-19 Sat 20:23]
   :PROPERTIES:
@@ -10,9 +18,20 @@
   :last-state-change: [2026-12-19 Sat 20:23]
   :first-seen: [2026-12-19 Sat 20:23]
   :END:
-* TODO display all fields that are available
-* TODO display consumables
+* DONE display all fields that are available
+  CLOSED: [2026-12-22 Tue 09:40]
+  :PROPERTIES:
+  :last-state-change: [2026-12-22 Tue 09:40]
+  :first-seen: [2026-12-22 Tue 09:40]
+  :END:
+* DONE display consumables
+  CLOSED: [2026-12-22 Tue 09:40]
+  :PROPERTIES:
+  :last-state-change: [2026-12-22 Tue 09:40]
+  :first-seen: [2026-12-22 Tue 09:40]
+  :END:
 * TODO member profiles
+* TODO display stock items by category
 * TODO buying items and debiting accounts
 * TODO buying items and transferring ownership
 * TODO output data for mapping the layout
@@ -26,16 +45,29 @@
   :last-state-change: [2026-12-19 Sat 20:23]
   :first-seen: [2026-12-19 Sat 20:23]
   :END:
-* TODO list all attributes of an item, and use that in display and edit choices
+* DONE list all attributes of an item, and use that in display and edit choices
+  CLOSED: [2026-12-22 Tue 09:41]
+  :PROPERTIES:
+  :last-state-change: [2026-12-22 Tue 09:41]
+  :first-seen: [2026-12-22 Tue 09:41]
+  :END:
 * TODO search location hierarchy for an attribute if it is not found in the item or the type hierarchy
 * TODO stock updaters on location pages
 * TODO parse user lists from strings to lists of membership numbers
 * TODO locked fields
 * TODO Top-level types are being listed twice on the front page
 * TODO fix updating stock
-* TODO fix trying to find item 0420000000
-* TODO understand and fix login
-* TODO user profiles?
+* OPEN fix trying to find item 0420000000
+  :PROPERTIES:
+  :last-state-change: [2026-12-22 Tue 09:41]
+  :first-seen: [2026-12-22 Tue 09:41]
+  :END:
+* DONE understand and fix login
+  CLOSED: [2026-12-22 Tue 09:41]
+  :PROPERTIES:
+  :last-state-change: [2026-12-22 Tue 09:41]
+  :first-seen: [2026-12-22 Tue 09:41]
+  :END:
 * DONE check type editor
   CLOSED: [2026-12-19 Sat 20:23]
   :PROPERTIES:
@@ -44,4 +76,8 @@
   :END:
 * OPEN check stock type editor
 * OPEN members' property handling (and badger interface?)
-* TODO handle search for 0
+* OPEN handle search for 0
+  :PROPERTIES:
+  :last-state-change: [2026-12-22 Tue 09:41]
+  :first-seen: [2026-12-22 Tue 09:41]
+  :END:

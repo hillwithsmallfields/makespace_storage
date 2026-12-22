@@ -158,6 +158,16 @@ def lookup(name_or_barcode):
 
     if utils.is_barcode(name_or_barcode):
         barcode = utils.normalise_barcode(name_or_barcode)
+        if int(barcode.removeprefix("0").removeprefix(utils.INVENTORY_SHORT_PREFIX)) == 0:
+            return {
+                'kind': 'inventory',
+                'Barcode': barcode,
+                'Name': "The outside world",
+                'Type': 'room',
+                'Preposition': 'in',
+                'Description': "The location of top-level items.",
+                'Location': barcode,
+            }
         is_inv = utils.is_inventory(barcode)
         is_memprop = utils.is_member_property(barcode)
         print("looking up barcode", barcode)

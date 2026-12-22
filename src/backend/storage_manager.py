@@ -359,8 +359,15 @@ async def update_inventory_item(request: Request):
                     fields['Name'] = Barcode
                 Barcode = int(utils.VIRTUAL_BARCODE_ISSUE_FORMAT % random.randint(0, 999999))
             add_new_field(fields)
+            old_values_dict = assets_database.inventory_data().find_one({'Barcode': int(Barcode)})
+            new_values_dict = utils.filter_empties(utils.convert_dict_entries(fields))
+            for field_name in new_values_dict.keys():
+                old_value = old_values_dict.get(field_name)
+                new_value = new_values_dict[field_name]
+                if old_value != new_value:
+                    print("updating", Barcode, ":", field_name, "from", old_value, "to", new_value)
             r = assets_database.inventory_data().update_one({'Barcode': int(Barcode)},
-                                                            {'$set': utils.filter_empties(utils.convert_dict_entries(fields))},
+                                                            {'$set': new_values_dict},
                                                             upsert=True)
         except pymongo.errors.DuplicateKeyError as e:
             r = {'error': 'DuplicateKeyError', 'details': e}
